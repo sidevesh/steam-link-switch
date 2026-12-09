@@ -1,0 +1,2 @@
+FROM debian:stable-slim
+RUN dpkg --add-architecture arm64 && apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user zlib1g-dev:arm64 libsdl3-dev:arm64 libavcodec-dev:arm64 libavutil-dev:arm64 python3 fonts-dejavu-core gdb-multiarch >/dev/null && rm -rf /var/lib/apt/lists/* && mkdir -p /fonts && cp /usr/share/fonts/truetype/dejavu/*.ttf /fonts/

@@ -1,0 +1,81 @@
+diff --git a/src/video/switch/SDL_switchtouch.c b/src/video/switch/SDL_switchtouch.c
+index b4c6716..ec5798b 100644
+--- a/src/video/switch/SDL_switchtouch.c
++++ b/src/video/switch/SDL_switchtouch.c
+@@ -31,6 +31,9 @@ static HidTouchScreenState touchState;
+ static HidTouchScreenState touchStateOld;
+ static SDL_TouchID touch_id = 1;
+ 
++/* [steam-link-switch] altered: the application can hold touches back while a panel of its own is open. */
++__attribute__((weak)) bool slink_touch_blocked(void) { return false; }
++
+ void SWITCH_InitTouch(void)
+ {
+     hidInitializeTouchScreen();
+@@ -59,27 +62,31 @@ void SWITCH_PollTouch(Uint64 timestamp)
+ 
+     SDL_memcpy(&touchStateOld, &touchState, sizeof(touchState));
+ 
++    /* [steam-link-switch] altered: upstream passed `false` as the event type for both down and up, and
++       never marked a finger as already known, so taps were lost and drags produced bogus events. */
+     if (hidGetTouchScreenStates(&touchState, 1)) {
+-        /* Finger down */
+-        if (touchStateOld.count < touchState.count) {
+-            for (i = 0; i < touchState.count; i++) {
+-                found = false;
+-
+-                for (j = 0; j < touchStateOld.count; j++) {
+-                    if (touchStateOld.touches[j].finger_id == touchState.touches[i].finger_id) {
+-                        found = false;
+-                        break;
+-                    }
+-                }
++        if (slink_touch_blocked()) {
++            touchState.count = 0; /* lifts any finger that is down, and starts none */
++        }
++
++        /* Finger down. Scan even if the count did not grow: one finger can lift as another lands. */
++        for (i = 0; i < touchState.count; i++) {
++            found = false;
+ 
+-                if (!found) {
+-                    SDL_SendTouch(timestamp, id,
+-                                  (SDL_FingerID)touchState.touches[i].finger_id + 1,
+-                                  window, false,
+-                                  (float)touchState.touches[i].x / rel_w,
+-                                  (float)touchState.touches[i].y / rel_h, 1);
++            for (j = 0; j < touchStateOld.count; j++) {
++                if (touchStateOld.touches[j].finger_id == touchState.touches[i].finger_id) {
++                    found = true;
++                    break;
+                 }
+             }
++
++            if (!found) {
++                SDL_SendTouch(timestamp, id,
++                              (SDL_FingerID)touchState.touches[i].finger_id + 1,
++                              window, SDL_EVENT_FINGER_DOWN,
++                              (float)touchState.touches[i].x / rel_w,
++                              (float)touchState.touches[i].y / rel_h, 1);
++            }
+         }
+ 
+         /* Scan for moves or up */
+@@ -88,7 +95,7 @@ void SWITCH_PollTouch(Uint64 timestamp)
+ 
+             for (j = 0; j < touchState.count; j++) {
+                 if (touchState.touches[j].finger_id == touchStateOld.touches[i].finger_id) {
+-                    found = false;
++                    found = true;
+                     /* Finger moved */
+                     if (touchState.touches[j].x != touchStateOld.touches[i].x || touchState.touches[j].y != touchStateOld.touches[i].y) {
+                         SDL_SendTouchMotion(timestamp, id,
+@@ -106,7 +113,7 @@ void SWITCH_PollTouch(Uint64 timestamp)
+                 SDL_SendTouch(timestamp, id,
+                               (SDL_FingerID)touchStateOld.touches[i].finger_id + 1,
+                               window,
+-                              false,
++                              SDL_EVENT_FINGER_UP,
+                               (float)touchStateOld.touches[i].x / rel_w,
+                               (float)touchStateOld.touches[i].y / rel_h, 1);
+             }

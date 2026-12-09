@@ -1,0 +1,45 @@
+diff --git a/src/joystick/switch/SDL_sysjoystick.c b/src/joystick/switch/SDL_sysjoystick.c
+index 5c104be..bafc1e8 100644
+--- a/src/joystick/switch/SDL_sysjoystick.c
++++ b/src/joystick/switch/SDL_sysjoystick.c
+@@ -43,6 +43,10 @@ typedef struct SWITCHJoystickState
+ 
+ static SWITCHJoystickState state[JOYSTICK_COUNT];
+ 
++/* [steam-link-switch] altered: when the application presents the controllers itself (source/input/pads.c,
++   as virtual joysticks), this driver reports none and never opens the blocking controller applet. */
++__attribute__((weak)) bool slink_pads_active(void) { return false; }
++
+ static const HidNpadButton pad_mapping_default[] = {
+     HidNpadButton_A, HidNpadButton_B, HidNpadButton_X, HidNpadButton_Y,
+     HidNpadButton_StickL, HidNpadButton_StickR,
+@@ -136,6 +140,10 @@ static void SWITCH_UpdateControllerSupport(Uint64 timestamp, bool handheld)
+  */
+ static bool SWITCH_JoystickInit(void)
+ {
++    if (slink_pads_active()) {
++        return true;
++    }
++
+     padConfigureInput(JOYSTICK_COUNT, HidNpadStyleSet_NpadStandard);
+ 
+     // initialize first pad to defaults
+@@ -183,7 +191,7 @@ static bool SWITCH_JoystickInit(void)
+ 
+ static int SWITCH_JoystickGetCount(void)
+ {
+-    return JOYSTICK_COUNT;
++    return slink_pads_active() ? 0 : JOYSTICK_COUNT;
+ }
+ 
+ static void SWITCH_JoystickDetect(void)
+@@ -356,6 +364,9 @@ static void SWITCH_JoystickClose(SDL_Joystick *joystick)
+ /* Function to perform any system-specific joystick related cleanup */
+ static void SWITCH_JoystickQuit(void)
+ {
++    if (slink_pads_active()) {
++        return;
++    }
+     for (int i = 0; i < JOYSTICK_COUNT; ++i) {
+         SDL_PrivateJoystickRemoved(SWITCH_JoystickGetDeviceInstanceID(i));
+     }

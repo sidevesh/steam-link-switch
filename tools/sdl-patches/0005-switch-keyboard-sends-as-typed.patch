@@ -1,0 +1,110 @@
+diff --git a/src/video/switch/SDL_switchswkb.c b/src/video/switch/SDL_switchswkb.c
+index 09bb416..1c69cb3 100644
+--- a/src/video/switch/SDL_switchswkb.c
++++ b/src/video/switch/SDL_switchswkb.c
+@@ -6,6 +6,7 @@
+ 
+ #if SDL_VIDEO_DRIVER_SWITCH
+ 
++#include "../../events/SDL_keyboard_c.h"
+ #include "SDL_switchswkb.h"
+ #include <switch.h>
+ 
+@@ -15,6 +16,64 @@ static bool kbdInited = false;
+ static bool kbdShown = false;
+ static SDL_Window *current_window = NULL;
+ 
++/* [steam-link-switch] altered: upstream sent nothing until Submit. As SDL's Android port does, send each
++   change as it is made: Backspace for what was removed, then what was added. The keyboard starts with one
++   space that is never sent, so that Backspace also works before anything has been typed. */
++static char kbdSent[2048];
++
++static void SWITCH_SendKey(SDL_Scancode scancode)
++{
++    SDL_SendKeyboardKey(0, SDL_GLOBAL_KEYBOARD_ID, 0, scancode, true);
++    SDL_SendKeyboardKey(0, SDL_GLOBAL_KEYBOARD_ID, 0, scancode, false);
++}
++
++static void SWITCH_ResetText(void)
++{
++    SDL_strlcpy(kbdSent, " ", sizeof(kbdSent));
++    swkbdInlineSetInputText(&kbd, kbdSent);
++    swkbdInlineSetCursorPos(&kbd, 1);
++}
++
++static void SWITCH_SendChanges(const char *str)
++{
++    size_t same = 0, i;
++
++    while (str[same] && str[same] == kbdSent[same]) {
++        same++;
++    }
++    while (same && ((str[same] & 0xC0) == 0x80 || (kbdSent[same] & 0xC0) == 0x80)) {
++        same--; /* do not cut a UTF-8 character in half */
++    }
++    for (i = same; kbdSent[i]; i++) {
++        if ((kbdSent[i] & 0xC0) != 0x80) {
++            SWITCH_SendKey(SDL_SCANCODE_BACKSPACE);
++        }
++    }
++    SDL_strlcpy(kbdSent, str, sizeof(kbdSent));
++
++    for (str += same; *str;) {
++        char part[sizeof(kbdSent)];
++        const char *enter = SDL_strchr(str, '\n');
++        const size_t len = enter ? (size_t)(enter - str) : SDL_strlen(str);
++        if (len) {
++            SDL_strlcpy(part, str, SDL_min(len + 1, sizeof(part)));
++            SDL_SendKeyboardText(part);
++            str += len;
++        } else {
++            SWITCH_SendKey(SDL_SCANCODE_RETURN);
++            str++;
++        }
++    }
++}
++
++static void SWITCH_ChangedCb(const char *str, SwkbdChangedStringArg *arg)
++{
++    SWITCH_SendChanges(str);
++    if (!*str) {
++        SWITCH_ResetText();
++    }
++}
++
+ void SWITCH_InitSwkb(void)
+ {
+ }
+@@ -50,10 +109,7 @@ bool SWITCH_IsScreenKeyboardShown(SDL_VideoDevice *_this, SDL_Window *window)
+ 
+ static void SWITCH_EnterCb(const char *str, SwkbdDecidedEnterArg *arg)
+ {
+-    if (arg->stringLen > 0) {
+-        SDL_SendKeyboardText(str);
+-    }
+-
++    SWITCH_SendChanges(str);
+     kbdShown = false;
+ }
+ 
+@@ -76,8 +132,9 @@ bool SWITCH_StartTextInput(SDL_VideoDevice *_this, SDL_Window *window, SDL_Prope
+                 current_window = window;
+                 swkbdInlineSetDecidedEnterCallback(&kbd, SWITCH_EnterCb);
+                 swkbdInlineSetDecidedCancelCallback(&kbd, SWITCH_CancelCb);
++                swkbdInlineSetChangedStringCallback(&kbd, SWITCH_ChangedCb);
+                 swkbdInlineMakeAppearArg(&kbdAppearArg, SwkbdType_Normal);
+-                swkbdInlineAppearArgSetOkButtonText(&kbdAppearArg, "Submit");
++                swkbdInlineAppearArgSetOkButtonText(&kbdAppearArg, "Done");
+                 kbdAppearArg.dicFlag = 1;
+                 kbdAppearArg.returnButtonFlag = 1;
+                 kbdInited = true;
+@@ -86,8 +143,7 @@ bool SWITCH_StartTextInput(SDL_VideoDevice *_this, SDL_Window *window, SDL_Prope
+     }
+ 
+     if (kbdInited) {
+-        swkbdInlineSetInputText(&kbd, "");
+-        swkbdInlineSetCursorPos(&kbd, 0);
++        SWITCH_ResetText();
+         swkbdInlineUpdate(&kbd, NULL);
+         swkbdInlineAppear(&kbd, &kbdAppearArg);
+         kbdShown = true;

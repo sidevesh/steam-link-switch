@@ -1,0 +1,22 @@
+diff --git a/src/thread/SDL_thread.c b/src/thread/SDL_thread.c
+index 5b797c9..123344a 100644
+--- a/src/thread/SDL_thread.c
++++ b/src/thread/SDL_thread.c
+@@ -320,6 +320,9 @@ static bool ThreadValid(SDL_Thread *thread)
+     return SDL_ObjectValid(thread, SDL_OBJECT_TYPE_THREAD);
+ }
+ 
++/* [steam-link-switch] altered: lets the application prepare each new thread. */
++__attribute__((weak)) void slink_thread_start(void) {}
++
+ void SDL_RunThread(SDL_Thread *thread)
+ {
+     void *userdata = thread->userdata;
+@@ -329,6 +332,7 @@ void SDL_RunThread(SDL_Thread *thread)
+ 
+     // Perform any system-dependent setup - this function may not fail
+     SDL_SYS_SetupThread(thread->name);
++    slink_thread_start();
+ 
+     // Get the thread id
+     thread->threadid = SDL_GetCurrentThreadID();

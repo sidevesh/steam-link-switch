@@ -1,0 +1,134 @@
+diff --git a/src/video/switch/SDL_switchvideo.c b/src/video/switch/SDL_switchvideo.c
+index 8742877..1a0be32 100644
+--- a/src/video/switch/SDL_switchvideo.c
++++ b/src/video/switch/SDL_switchvideo.c
+@@ -24,6 +24,7 @@
+ #include "../../events/SDL_keyboard_c.h"
+ #include "../../events/SDL_mouse_c.h"
+ #include "../SDL_sysvideo.h"
++#include "../../events/SDL_windowevents_c.h"
+ 
+ #include "SDL_switchkeyboard.h"
+ #include "SDL_switchmouse_c.h"
+@@ -54,6 +55,12 @@ static void SWITCH_RestoreWindow(SDL_VideoDevice *_this, SDL_Window *window);
+ static void SWITCH_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window);
+ static void SWITCH_PumpEvents(SDL_VideoDevice *_this);
+ 
++/* [steam-link-switch] altered: background/foreground handling is implemented by the application
++   (source/app/lifecycle.c). The weak defaults leave SDL's behaviour unchanged without it. */
++__attribute__((weak)) void slink_lifecycle_start(void) {}
++__attribute__((weak)) void slink_lifecycle_stop(void) {}
++__attribute__((weak)) bool slink_lifecycle_pump(void) { return true; }
++
+ static void SWITCH_Destroy(SDL_VideoDevice *device)
+ {
+     if (device != NULL) {
+@@ -162,6 +169,7 @@ bool SWITCH_VideoInit(SDL_VideoDevice *_this)
+     SWITCH_InitMouse();
+     // init software keyboard
+     SWITCH_InitSwkb();
++    slink_lifecycle_start();
+ 
+     return true;
+ }
+@@ -175,6 +183,7 @@ void SWITCH_VideoQuit(SDL_VideoDevice *_this)
+         _this->gl_config.driver_loaded = 0;
+     }
+ 
++    slink_lifecycle_stop();
+     // exit touch
+     SWITCH_QuitTouch();
+     // exit keyboard
+@@ -312,7 +321,8 @@ static bool SWITCH_SetWindowPosition(SDL_VideoDevice *_this, SDL_Window *window)
+ 
+ static void SWITCH_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window)
+ {
+-    u32 w = 0, h = 0;
++    /* [steam-link-switch] altered: use the requested (pending) size and report it */
++    const int w = window->pending.w, h = window->pending.h;
+     SDL_WindowData *data = (SDL_WindowData *)window->internal;
+     SDL_GLContext ctx = SDL_GL_GetCurrentContext();
+     NWindow *nWindow = nwindowGetDefault();
+@@ -321,10 +331,11 @@ static void SWITCH_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window)
+         if (data != NULL && data->egl_surface != EGL_NO_SURFACE) {
+             SDL_EGL_MakeCurrent(_this, NULL, NULL);
+             SDL_EGL_DestroySurface(_this, data->egl_surface);
+-            nwindowSetDimensions(nWindow, window->w, window->h);
++            nwindowSetDimensions(nWindow, w, h);
+             data->egl_surface = SDL_EGL_CreateSurface(_this, window, nWindow);
+             SDL_EGL_MakeCurrent(_this, data->egl_surface, ctx);
+         }
++        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, w, h);
+     }
+ }
+ 
+@@ -355,15 +366,24 @@ static void SWITCH_RestoreWindow(SDL_VideoDevice *_this, SDL_Window *window)
+ static void SWITCH_PumpEvents(SDL_VideoDevice *_this)
+ {
+     AppletOperationMode om;
+-    Uint64 timestamp = SDL_GetTicksNS();
++    Uint64 timestamp;
++
++    /* [steam-link-switch] altered: Steam Link's menus call SDL_PumpEvents from their own thread too, and
++       everything below belongs to the main one. */
++    if (!SDL_IsMainThread()) {
++        return;
++    }
+ 
+-    if (!appletMainLoop()) {
++    // [steam-link-switch] the lifecycle pump does not return while the app is in the background
++    if (!appletMainLoop() || !slink_lifecycle_pump()) {
+         SDL_Event ev;
+         ev.type = SDL_EVENT_QUIT;
+         SDL_PushEvent(&ev);
+         return;
+     }
+ 
++    timestamp = SDL_GetTicksNS();
++
+     // we don't want other inputs overlapping with software keyboard
+     if (!SDL_TextInputActive(switch_window)) {
+         SWITCH_PollTouch(timestamp);
+@@ -372,19 +392,30 @@ static void SWITCH_PumpEvents(SDL_VideoDevice *_this)
+     }
+     SWITCH_PollSwkb(timestamp);
+ 
+-    // handle docked / un-docked modes
+-    // note that SDL_WINDOW_RESIZABLE is only possible in windowed mode,
+-    // so we don't care about current fullscreen/windowed status
+-    if (switch_window != NULL && switch_window->flags & SDL_WINDOW_RESIZABLE) {
+-        om = appletGetOperationMode();
+-        if (om != operationMode) {
+-            operationMode = om;
+-            if (operationMode == AppletOperationMode_Handheld) {
+-                SDL_SetWindowSize(switch_window, 1280, 720);
+-            } else {
+-                SDL_SetWindowSize(switch_window, 1920, 1080);
+-            }
++    /* [steam-link-switch] altered: upstream resized only resizable windows, kept the old size and sent
++       no event. Update the display mode and the window on every dock or undock. */
++    om = appletGetOperationMode();
++    if (switch_window != NULL && om != operationMode) {
++        SDL_VideoDisplay *display = SDL_GetVideoDisplay(SDL_GetPrimaryDisplay());
++        SDL_DisplayMode mode;
++
++        operationMode = om;
++        SDL_zero(mode);
++        mode.w = (om == AppletOperationMode_Handheld) ? 1280 : 1920;
++        mode.h = (om == AppletOperationMode_Handheld) ? 720 : 1080;
++        mode.refresh_rate = 60.0f;
++        mode.format = SDL_PIXELFORMAT_RGBA8888;
++        if (display) {
++            /* SDL ignores desktop mode changes while a window is fullscreen; this one is real */
++            const bool fullscreen = display->fullscreen_active;
++            display->fullscreen_active = false;
++            SDL_SetDesktopDisplayMode(display, &mode);
++            SDL_SetCurrentDisplayMode(display, &display->desktop_mode);
++            display->fullscreen_active = fullscreen;
+         }
++        switch_window->pending.w = mode.w;
++        switch_window->pending.h = mode.h;
++        SWITCH_SetWindowSize(_this, switch_window);
+     }
+ }
+ 

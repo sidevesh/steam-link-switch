@@ -1,0 +1,150 @@
+diff --git a/src/audio/switch/SDL_switchaudio.c b/src/audio/switch/SDL_switchaudio.c
+index 83c0d7c..719ca12 100644
+--- a/src/audio/switch/SDL_switchaudio.c
++++ b/src/audio/switch/SDL_switchaudio.c
+@@ -38,6 +38,61 @@ static const AudioRendererConfig arConfig = {
+ };
+ // clang-format on
+ 
++/* [steam-link-switch] altered: microphone capture through audin. Not verified on hardware. */
++static bool SWITCHAUDIO_OpenRecording(SDL_AudioDevice *device)
++{
++    Result res = audinInitialize();
++    if (R_FAILED(res)) {
++        return SDL_SetError("audinInitialize failed (0x%x)", res);
++    }
++    device->hidden->audin = true;
++
++    device->spec.format = SDL_AUDIO_S16;
++    device->spec.channels = (int)audinGetChannelCount();
++    device->spec.freq = (int)audinGetSampleRate();
++    SDL_UpdatedAudioDeviceFormat(device);
++
++    for (int i = 0; i < 2; i++) {
++        const u64 size = (device->buffer_size + 0xfff) & ~0xfffULL;
++        AudioInBuffer *b = &device->hidden->capture[i];
++        b->buffer = memalign(0x1000, size);
++        if (!b->buffer) {
++            return SDL_OutOfMemory();
++        }
++        SDL_memset(b->buffer, 0, size);
++        armDCacheFlush(b->buffer, size);
++        b->buffer_size = size;
++        b->data_size = device->buffer_size;
++        res = audinAppendAudioInBuffer(b);
++        if (R_FAILED(res)) {
++            return SDL_SetError("audinAppendAudioInBuffer failed (0x%x)", res);
++        }
++    }
++    res = audinStartAudioIn();
++    if (R_FAILED(res)) {
++        return SDL_SetError("audinStartAudioIn failed (0x%x)", res);
++    }
++    return true;
++}
++
++static int SWITCHAUDIO_RecordDevice(SDL_AudioDevice *device, void *buffer, int buflen)
++{
++    AudioInBuffer *done = NULL;
++    u32 count = 0;
++    int len;
++
++    /* bounded wait, so a silent device cannot block shutdown */
++    if (R_FAILED(audinWaitCaptureFinish(&done, &count, 100000000ULL)) || !count || !done) {
++        return 0;
++    }
++    len = SDL_min(buflen, (int)done->data_size);
++    armDCacheFlush(done->buffer, done->buffer_size);
++    SDL_memcpy(buffer, done->buffer, len);
++    done->data_size = device->buffer_size;
++    audinAppendAudioInBuffer(done);
++    return len;
++}
++
+ static bool SWITCHAUDIO_OpenDevice(SDL_AudioDevice *device)
+ {
+     static const u8 sink_channels[] = { 0, 1 };
+@@ -54,6 +109,10 @@ static bool SWITCHAUDIO_OpenDevice(SDL_AudioDevice *device)
+     }
+     SDL_zerop(device->hidden);
+ 
++    if (device->recording) {
++        return SWITCHAUDIO_OpenRecording(device);
++    }
++
+     res = audrenInitialize(&arConfig);
+     if (R_FAILED(res)) {
+         return SDL_SetError("audrenInitialize failed (0x%x)", res);
+@@ -80,6 +139,11 @@ static bool SWITCHAUDIO_OpenDevice(SDL_AudioDevice *device)
+ 
+     device->spec.format = test_format;
+ 
++    /* [steam-link-switch] altered: only a stereo sink is set up below, so have SDL mix surround down. */
++    if (device->spec.channels > 2) {
++        device->spec.channels = 2;
++    }
++
+     SDL_UpdatedAudioDeviceFormat(device);
+ 
+     if (device->buffer_size >= SDL_MAX_UINT32 / 2) {
+@@ -170,8 +234,20 @@ static bool SWITCHAUDIO_PlayDevice(SDL_AudioDevice *device, const Uint8 *buffer,
+     return true;
+ }
+ 
++/* [steam-link-switch] altered: let the application stop audio output while it is in the background,
++   as SDL's Android backends do. */
++static SDL_AtomicInt switchaudio_paused;
++
++void SWITCHAUDIO_SetPaused(bool paused)
++{
++    SDL_SetAtomicInt(&switchaudio_paused, paused ? 1 : 0);
++}
++
+ static bool SWITCHAUDIO_WaitDevice(SDL_AudioDevice *device)
+ {
++    while (SDL_GetAtomicInt(&switchaudio_paused) && !SDL_GetAtomicInt(&device->shutdown)) {
++        SDL_Delay(10);
++    }
+     return true;
+ }
+ 
+@@ -182,6 +258,14 @@ static Uint8 *SWITCHAUDIO_GetDeviceBuf(SDL_AudioDevice *device, int *buffer_size
+ 
+ static void SWITCHAUDIO_CloseDevice(SDL_AudioDevice *device)
+ {
++    if (device->hidden->audin) {
++        audinStopAudioIn();
++        audinExit();
++        for (int i = 0; i < 2; i++) {
++            free(device->hidden->capture[i].buffer);
++        }
++    }
++
+     if (device->hidden->audr_driver) {
+         audrvClose(&device->hidden->driver);
+     }
+@@ -204,6 +288,10 @@ static bool SWITCHAUDIO_Init(SDL_AudioDriverImpl *impl)
+     impl->WaitDevice = SWITCHAUDIO_WaitDevice;
+     impl->GetDeviceBuf = SWITCHAUDIO_GetDeviceBuf;
+     impl->CloseDevice = SWITCHAUDIO_CloseDevice;
++    impl->WaitRecordingDevice = SWITCHAUDIO_WaitDevice;
++    impl->RecordDevice = SWITCHAUDIO_RecordDevice;
++    impl->HasRecordingSupport = true;
++    impl->OnlyHasDefaultRecordingDevice = true;
+ 
+     impl->OnlyHasDefaultPlaybackDevice = true;
+ 
+diff --git a/src/audio/switch/SDL_switchaudio.h b/src/audio/switch/SDL_switchaudio.h
+index b8107e5..374fb83 100644
+--- a/src/audio/switch/SDL_switchaudio.h
++++ b/src/audio/switch/SDL_switchaudio.h
+@@ -34,6 +34,9 @@ struct SDL_PrivateAudioData
+     void *pool;
+     bool audr_device;
+     bool audr_driver;
++    /* [steam-link-switch] altered: microphone capture */
++    AudioInBuffer capture[2];
++    bool audin;
+ };
+ 
+ #endif /* SDL_switchaudio_h_ */

@@ -1,0 +1,3 @@
+jni.h is from the Android Open Source Project (platform/libnativehelper, include_jni/jni.h),
+Copyright (C) 2006 The Android Open Source Project, licensed under the Apache License 2.0
+(http://www.apache.org/licenses/LICENSE-2.0). The license header is preserved in the file.

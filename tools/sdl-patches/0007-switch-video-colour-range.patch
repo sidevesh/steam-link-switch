@@ -1,0 +1,21 @@
+diff --git a/src/render/SDL_render.c b/src/render/SDL_render.c
+index 3e519a2..b8009b9 100644
+--- a/src/render/SDL_render.c
++++ b/src/render/SDL_render.c
+@@ -1904,6 +1904,16 @@ SDL_Renderer *SDL_GetRendererFromTexture(SDL_Texture *texture)
+     return texture->renderer;
+ }
+ 
++/* [steam-link-switch] altered: the application learns a video's colour range only from its first frame, after
++   Steam Link has already created the texture. Drawing reads the texture's colorspace each time. */
++void slink_set_texture_colorspace(SDL_Texture *texture, SDL_Colorspace colorspace)
++{
++    texture->colorspace = colorspace;
++    if (texture->native) {
++        texture->native->colorspace = colorspace;
++    }
++}
++
+ SDL_PropertiesID SDL_GetTextureProperties(SDL_Texture *texture)
+ {
+     CHECK_TEXTURE_MAGIC(texture, 0);

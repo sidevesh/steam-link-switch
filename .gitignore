@@ -1,0 +1,12 @@
+build/
+*.nro
+*.elf
+*.nacp
+*.pfs0
+.work/
+libs/
+*.apk
+*.apkm
+sdcard/
+assets/
+deps/
