@@ -1,5 +1,18 @@
 # Status, findings and roadmap
 
+## Where things stand
+
+**Not yet tested on a real Switch.** On a PC, using an emulated Switch-like processor, the app found a real gaming PC,
+paired, streamed Steam with sound, took controller input and stopped cleanly. Everything that depends on the console
+itself (hardware video decoding, speed, the on-screen keyboard) is untested.
+
+Not done yet:
+- Testing on a real Switch.
+- Reconnecting after a network drop is left to Steam Link's own behaviour.
+- Pressing the drawn touch controls has not been checked (see "Touch controls" below).
+- No HOME-menu icon yet; that comes after it is proven to work.
+- PyroWave (a low-latency video mode) is not supported.
+
 ## What Steam Link 1.4.9 is (analysed from the APKMirror bundle)
 
 - Java side is trivial (332 KB dex: stock SDLActivity + `SteamLink`, `SteamShellActivity`, `VirtualHere`).

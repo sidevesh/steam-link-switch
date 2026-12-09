@@ -6,10 +6,6 @@ Steam Link Switch is a homebrew app for a Switch running custom firmware (Atmosp
 app, so it looks and works like the Android version: find your PC, pair once with a 4-digit code, and stream any game
 from Steam to the Switch screen or your TV.
 
-> **Status: not yet tested on a real Switch.** On a PC, using an emulated Switch-like processor, it found a real gaming
-> PC, paired, streamed Steam with sound, took controller input and stopped cleanly. Everything that depends on the
-> console itself (hardware video decoding, speed, the on-screen keyboard) is untested. Please report what you see.
-
 ## Screenshots
 
 These come from the PC test, not from a Switch.
@@ -28,8 +24,7 @@ These come from the PC test, not from a Switch.
 - **Controllers:** Pro Controller, a pair of Joy-Cons, handheld mode, or a single Joy-Con held sideways. Several
   players at once. If a controller disconnects, the Switch's own Controllers screen appears.
 - **Touch controls:** tap with four fingers during a stream and choose *Enable Touch Controls* to draw a D-pad and
-  buttons on the screen. Steam sees them as an extra controller next to your physical ones. (Pressing the drawn
-  buttons has not been checked yet.)
+  buttons on the screen. Steam sees them as an extra controller next to your physical ones.
 - **Motion controls and rumble** when the game asks for them, each with an on/off switch.
 - **Typing:** the Switch keyboard opens when a game or Steam needs text; number boxes get a number pad.
 - **Your Switch's name in Steam:** the console nickname shows up in Steam's list of paired devices.
@@ -74,16 +69,9 @@ memory (don't use the Album shortcut).
 Closing the app closes everything. If something goes wrong, send `log.txt` and `log.prev.txt` from
 `/switch/steamlink/` (and `log.failed.txt` if it exists).
 
-## Not done yet
-
-- Testing on a real Switch. This is the big one.
-- Reconnecting after a network drop is left to Steam Link's own behaviour.
-- No HOME-menu icon yet; that comes after it is proven to work.
-- PyroWave (a low-latency video mode) is not supported.
-
 ## More
 
-- [docs/STATUS.md](docs/STATUS.md): what works, what was found, open risks.
+- [docs/STATUS.md](docs/STATUS.md): what works, what is untested, what is left, open risks.
 - [docs/DEVELOPING.md](docs/DEVELOPING.md): building and testing.
 
 ## Notice
