@@ -1,6 +1,6 @@
 # Building and testing
 
-Notes for people who want to build Steam Links themselves or work on it.
+Notes for people who want to build Steam Link Switch themselves or work on it.
 
 ## Build
 

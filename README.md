@@ -1,8 +1,8 @@
-# Steam Links
+# Steam Link Switch
 
 Play your PC games on a Nintendo Switch with **Steam Link**, without rebooting into Android.
 
-Steam Links is a homebrew app for a Switch running custom firmware (Atmosphère). It runs Valve's own Steam Link
+Steam Link Switch is a homebrew app for a Switch running custom firmware (Atmosphère). It runs Valve's own Steam Link
 app, so it looks and works like the Android version: find your PC, pair once with a 4-digit code, and stream any game
 from Steam to the Switch screen or your TV.
 
