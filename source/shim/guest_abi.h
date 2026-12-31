@@ -81,18 +81,18 @@ typedef struct { uint64_t d_ino; int64_t d_off; uint16_t d_reclen; uint8_t d_typ
 typedef struct { int sec, min, hour, mday, mon, year, wday, yday, isdst; long gmtoff; const char *zone; } BTm;
 
 // ---------------------------------------------------------------- pthread overlays
-// bionic LP64 sizes: mutex 40, cond 48, rwlock 56, sem 32, attr 64, mutexattr/condattr/once 4, jmp_buf 256.
+// bionic LP64 sizes: mutex 40, cond 48, rwlock 56, sem 32, attr 56, mutexattr/condattr/once 4, jmp_buf 256.
 // We reinterpret the guest's storage as these (all smaller), keeping zero-initialisation valid.
 #define BIONIC_SIZEOF_MUTEX 40
 #define BIONIC_SIZEOF_COND 48
 #define BIONIC_SIZEOF_RWLOCK 56
 #define BIONIC_SIZEOF_SEM 32
-#define BIONIC_SIZEOF_ATTR 64
+#define BIONIC_SIZEOF_ATTR 56
 #define BIONIC_SIZEOF_JMPBUF 256
 typedef struct { uint32_t flags; uint32_t lock; uint32_t owner; uint32_t count; } GMutex;
 typedef struct { uint32_t cv; uint32_t clock; } GCond;
 typedef struct { uint32_t count; uint32_t m; uint32_t cv; } GSem;
-typedef struct { uint32_t flags; uint32_t pad; void *stack_base; size_t stack_size; uint8_t rest[40]; } GAttr;
+typedef struct { uint32_t flags; uint32_t pad; void *stack_base; size_t stack_size; uint8_t rest[32]; } GAttr;
 #define SHIM_JMPBUF_USED 168 // x19-x30 (96) + sp (8) + d8-d15 (64); see shim_asm.s
 
 _Static_assert(sizeof(BStat) == 128, "BStat");

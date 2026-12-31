@@ -3,9 +3,10 @@
 // bionic's pthread_* structs are a different size from newlib's and use all-zero static
 // initialisers, so none of newlib's pthread can be used directly. Guest structs are
 // reinterpreted as the small layouts below, which all fit inside bionic's sizes
-// (mutex 40 B, cond 48 B, rwlock 56 B, sem 32 B, attr 64 B).
+// (mutex 40 B, cond 48 B, rwlock 56 B, sem 32 B, attr 56 B).
 #define _GNU_SOURCE
 #include <errno.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
