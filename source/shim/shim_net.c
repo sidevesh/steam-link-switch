@@ -143,6 +143,7 @@ static uint32_t directed_broadcast(void) {
     return cached;
 }
 
+extern unsigned long g_wall_calls;
 // Packets per second on each datagram descriptor, to see where a flow (the network test's bursts, then the video)
 // stops: received, sent, and reads that found nothing.
 typedef struct { int fd; unsigned rx, tx, empty; unsigned long rxb, txb; } UdpCount;
@@ -168,7 +169,7 @@ static void udp_count(int fd, int kind, long bytes) { // kind: 0 received, 1 sen
         for (int i = 0; i < 16; i++)
             if (c[i].fd && (c[i].rx || c[i].tx) && lines < 150) {
                 lines++;
-                shim_log("[udp] fd %d in the last second: received %u packets (%lu bytes), sent %u (%lu bytes), %u empty reads\n", c[i].fd, c[i].rx, c[i].rxb, c[i].tx, c[i].txb, c[i].empty);
+                shim_log("[udp] fd %d in the last second: received %u packets (%lu bytes), sent %u (%lu bytes), %u empty reads, %lu clock reads in all\n", c[i].fd, c[i].rx, c[i].rxb, c[i].tx, c[i].txb, c[i].empty, g_wall_calls);
             }
         for (int i = 0; i < 16; i++) { int fdk = c[i].fd; memset(&c[i], 0, sizeof c[i]); c[i].fd = fdk; }
     }
