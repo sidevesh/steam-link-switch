@@ -42,7 +42,8 @@ static bool udp_works(int size) {
         if (fd < 0) break;
         fds[n++] = fd;
         struct sockaddr_in any = { .sin_len = sizeof any, .sin_family = AF_INET };
-        ok = !setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &size, sizeof size) && !bind(fd, (struct sockaddr *)&any, sizeof any);
+        ok = !setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &size, sizeof size) && !setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &size, sizeof size) &&
+             !bind(fd, (struct sockaddr *)&any, sizeof any);
     }
     ok = ok && n == 4;
     while (n) close(fds[--n]);
@@ -51,15 +52,18 @@ static bool udp_works(int size) {
 
 // As Moonlight-Switch does: many sockets, and the largest UDP receive buffer that really works. The
 // service may accept a size and still be unable to provide it.
+static u32 g_net_buffer; // the UDP buffer size the network service was started with (0: its defaults)
 static void start_network(void) {
     SocketInitConfig cfg = *socketGetDefaultInitConfig();
     cfg.num_bsd_sessions = 12;
     cfg.sb_efficiency = 8;
-    static const u32 sizes[] = { 1 << 20, 512 << 10, 256 << 10 };
+    // Valve's stream code asks for 4 MiB each way; anything smaller is refused when it asks.
+    static const u32 sizes[] = { 4 << 20, 2 << 20, 1 << 20, 512 << 10, 256 << 10 };
     for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
         cfg.udp_rx_buf_size = sizes[i];
+        cfg.udp_tx_buf_size = sizes[i];
         if (R_FAILED(socketInitialize(&cfg))) continue;
-        if (udp_works((int)sizes[i])) return;
+        if (udp_works((int)sizes[i])) { g_net_buffer = sizes[i]; return; }
         socketExit();
     }
     socketInitializeDefault();
@@ -186,6 +190,7 @@ int main(void) {
 
     shim_log("Steam Link for Horizon\n");
     shim_init();
+    shim_log("[net] network service started with %u KiB UDP buffers\n", g_net_buffer >> 10);
     { struct stat ts; shim_set_trace(stat(APP_DIR "/trace.txt", &ts) == 0); } // a file with this name asks for the full list of files touched
     diag_log_environment();
     guest_thread_init();
