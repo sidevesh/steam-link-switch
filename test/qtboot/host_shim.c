@@ -453,6 +453,7 @@ void watchdog_register(const char *name) { (void)name; }
 // the no-op stand-ins (which report their first use) exist only in the Switch build
 long shim_noop_hit(unsigned idx, unsigned long lr) { (void)idx; (void)lr; return 0; }
 
+bool g_shim_trace;
 // copies of descriptors are only needed on the Switch
 int shim_unalias_fd(int fd) { return fd; }
 int shim_alias_fd(int fd) { (void)fd; return -1; }

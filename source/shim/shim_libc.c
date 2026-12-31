@@ -165,13 +165,13 @@ static int conv_open_flags(int f) {
 static bool is_random_dev(const char *p) { return !strcmp(p, "/dev/urandom") || !strcmp(p, "/dev/random"); }
 // Files the guest looked for and did not find, each (call, path) pair once. With the file switch/steamlink/trace.txt
 // on the SD card, the ones it did find are listed too, so the whole list of what it touches can be read at once.
-static bool g_trace_files;
-void shim_set_trace(bool on) { g_trace_files = on; }
+bool g_shim_trace;
+void shim_set_trace(bool on) { g_shim_trace = on; }
 static void note_path(const char *what, const char *p, bool ok) {
     static uint32_t seen[2048];
     static int count, lines;
     static Mutex mtx;
-    if (!p || (ok && !g_trace_files)) return;
+    if (!p || (ok && !g_shim_trace)) return;
     uint32_t h = 2166136261u;
     for (const char *c = what; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
     for (const char *c = p; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;

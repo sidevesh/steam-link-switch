@@ -74,6 +74,7 @@ static inline void shim_gap(const char *fmt, ...) {
 int shim_unalias_fd(int fd);   // the real descriptor behind a copy made with dup()
 int shim_alias_fd(int fd);     // a copy of a real descriptor
 int shim_fd_closing(int fd);   // which descriptor to really close, or -1
+extern bool g_shim_trace;    // detailed logging of the network and of every file touched (switch/steamlink/trace.txt)
 void shim_set_trace(bool on); // list every file the guest touches, not only the missing ones
 void watchdog_register(const char *name); // threads to look at if the start-up hangs
 void watchdog_unregister(void);

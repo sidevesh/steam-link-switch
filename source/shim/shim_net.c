@@ -78,6 +78,7 @@ static void sa_b2l(const struct sockaddr *b, void *l, socklen_t *ll) {
 
 // What the network did, for the log: the first calls of each kind that failed, and the first few that worked.
 static void net_note(const char *what, long result, const char *detail) {
+    if (!g_shim_trace && (result >= 0 || errno == 115)) return; // what worked, and connections still being made, only on request
     static struct { char key[32]; int n; } kinds[256];
     static int failed;
     // Calls on a descriptor are counted per descriptor ("send fd 12"), so a busy connection cannot use up
@@ -102,6 +103,7 @@ static void net_note(const char *what, long result, const char *detail) {
 // a short answer is usually an alert whose two bytes say what was wrong).
 static void net_peek(const char *what, int fd, const void *p, long n) {
     static int shown;
+    if (!g_shim_trace) return;
     if (n <= 0 || shown >= 16) return;
     shown++;
     const uint8_t *b = p;
@@ -145,6 +147,7 @@ static uint32_t directed_broadcast(void) {
 // stops: received, sent, and reads that found nothing.
 typedef struct { int fd; unsigned rx, tx, empty; unsigned long rxb, txb; } UdpCount;
 static void udp_count(int fd, int kind, long bytes) { // kind: 0 received, 1 sent, 2 nothing to read
+    if (!g_shim_trace) return;
     static UdpCount c[16];
     static uint64_t last;
     static int lines;
@@ -238,7 +241,7 @@ static ssize_t n_recv(int fd, void *p, size_t n, int fl) {
     fd = shim_unalias_fd(fd);
     if (vfd_range(fd)) return vfd_ret(vfd_read(fd, p, n));
     const ssize_t r = RET(recv(fd, p, n, msgflags_l2b(fl)));
-    if (r < 0 && errno == 11) shim_gap("recv on fd %d would block", fd);
+    if (g_shim_trace && r < 0 && errno == 11) shim_gap("recv on fd %d would block", fd);
     if (r < 0 && errno != 11) net_note("recv", r, ""); else if (r >= 0) { char t[24]; snprintf(t, sizeof t, "fd %d", fd); net_note("recv", r, t); net_peek("recv", fd, p, r); }
     return r;
 }
@@ -273,7 +276,7 @@ static ssize_t n_recvfrom(int fd, void *p, size_t n, int fl, void *a, socklen_t 
     if (!a || vfd_range(fd)) return n_recv(fd, p, n, fl);
     struct sockaddr_storage b; socklen_t bl = sizeof b;
     ssize_t r = RET(recvfrom(fd, p, n, msgflags_l2b(fl), (struct sockaddr *)&b, &bl));
-    if (r < 0 && errno == 11) { shim_gap("recvfrom on fd %d would block", fd); udp_count(fd, 2, 0); }
+    if (r < 0 && errno == 11) { if (g_shim_trace) shim_gap("recvfrom on fd %d would block", fd); udp_count(fd, 2, 0); }
     if (r >= 0) {
         udp_count(fd, 0, r);
         sa_b2l((struct sockaddr *)&b, a, al);

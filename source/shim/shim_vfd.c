@@ -46,12 +46,12 @@ static int b_epoll_create(int size) {
 }
 static int b_epoll_ctl(int epfd, int op, int fd, VfdEpollEvent *ev) {
     const int r = (int)ret(vfd_epoll_ctl(epfd, op, fd, ev));
-    shim_gap("epoll_ctl epfd %d op %d fd %d events %x -> %d", epfd, op, fd, ev ? ev->events : 0, r);
+    if (g_shim_trace) shim_gap("epoll_ctl epfd %d op %d fd %d events %x -> %d", epfd, op, fd, ev ? ev->events : 0, r);
     return r;
 }
 static int b_epoll_wait(int epfd, VfdEpollEvent *out, int max, int timeout_ms) {
     const int r = (int)ret(vfd_epoll_wait(epfd, out, max, timeout_ms, real_poll));
-    shim_gap("epoll_wait epfd %d (timeout %d ms) -> %d%s", epfd, timeout_ms, r, r > 0 ? " ready" : "");
+    if (g_shim_trace) shim_gap("epoll_wait epfd %d (timeout %d ms) -> %d%s", epfd, timeout_ms, r, r > 0 ? " ready" : "");
     return r;
 }
 static int b_socketpair(int domain, int type, int protocol, int fds[2]) {
