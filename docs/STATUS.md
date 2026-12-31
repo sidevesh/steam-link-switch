@@ -2,22 +2,25 @@
 
 ## Where things stand
 
-**Running on a real Switch** (firmware 20.5.0, Atmosphère 1.9.5, started by holding R while launching a game).
-Reported working by the tester there: the menus, controllers (single and dual Joy-Con, wireless, rumble and motion
-in every setup), the help links, finding computers on the network and through Steam's servers, pairing (with the PIN
-typed into Steam on the PC), the network test (with the bandwidth limit, see below), and streaming for over ten
-minutes with smooth picture and sound, the PC's mouse cursor, stopping and starting again, HOME and back, docking
-and undocking, the touch controls, and the console nickname as the device name in Steam. The first runs
-on the console needed the fixes listed under "First runs on a real Switch" below.
+This section and "What's left" are the live part: when something is fixed it is removed from the open list (how it was
+fixed goes to "First runs on a real Switch" or `DEVELOPING.md` if it helps later debugging). The rest of the file is
+background.
 
-Not done yet:
-- The home screen's connection label ("Slow Connection") does not follow the network test: after a test that ends
-  "excellent" it still says Slow. It probably comes from timing samples kept from real stream sessions
-  (`streaming_stats.bin` in the data folder); not confirmed.
-- Video speed and latency have only been judged by eye; nothing is measured. Stream logs show "Video overflow (170 to
-  200 ms queued)" now and then at the 40 Mbit/s limit.
+**Running on a real Switch** (firmware 20.5.0, Atmosphère 1.9.5, started by holding R while launching a game).
+
+Works, as reported by the tester: the menus; controllers (single and dual Joy-Con, wireless, rumble and motion in every
+setup); the help links; finding computers on the network and through Steam's servers; pairing (PIN typed into Steam
+on the PC); the network test (with the bandwidth limit, see below); streaming for over ten minutes with smooth picture
+and sound; the PC's mouse cursor; stopping and starting again; HOME and back; docking and undocking; the touch
+controls; the console nickname as the device name in Steam.
+
+Open:
 - Sleep: the stream is not paused before the console sleeps (the network is already down), so after waking every send
   fails and Valve's client shows the old frame until it gives up after 15 seconds and returns to the menus.
+- The home screen's connection label ("Slow Connection") does not follow the network test: after a test that ends
+  "excellent" it still says Slow. It comes from the last stream session's summary (`streaming_stats.bin` in the data
+  folder), and sessions end "poor" with "Video overflow (170 to 200 ms queued)" at the 40 Mbit/s limit.
+- Video speed and latency have only been judged by eye; nothing is measured.
 - Touch no longer moves the mouse while a wireless controller is connected, and the touch controls flash briefly after
   every controller change: both follow Steam's own messages (`TouchConfigActive`, device announcements), probably as on
   Android.
@@ -25,9 +28,7 @@ Not done yet:
   (including controllers changing while the screen is open) show the right names; not reproduced.
 - The Switch's own keyboard has not been seen: Valve opens it only when the PC asks, or from the touch controls'
   keyboard button (untried). Tapping a text field shows Steam's own keyboard.
-- Dropping Wi-Fi on purpose during a stream has not been tried.
-- Reconnecting after a network drop is left to Steam Link's own behaviour.
-- Pressing the drawn touch controls has not been checked (see "Touch controls" below).
+- Dropping Wi-Fi on purpose during a stream has not been tried; reconnecting is left to Steam Link's own behaviour.
 - No HOME-menu icon yet; that comes after it is proven to work.
 - PyroWave (a low-latency video mode) is not supported.
 
@@ -335,12 +336,12 @@ is tested (`test/lifecycle_test.c`).
 
 ## What's left
 
-1. What is still only "built" on a Switch: the Switch keyboard (touch controls' keyboard button), Wi-Fi dropping
-   mid-stream, the Settings panel with the L+R+Minus+Plus combo, rest of the language and keyboard rows above.
-2. Sleep and network loss: end the stream at once on waking, maybe reconnect; see "Where things stand".
-3. Video performance: measured numbers; try a 30 Mbit/s default limit for headroom.
-4. The home screen's connection label (see "Where things stand").
-5. HOME menu entry, once it all works.
+Order of work (details in "Where things stand"):
+1. Sleep: end the stream at once on waking; maybe reconnect later.
+2. Video: measured numbers; try a 30 Mbit/s default limit for headroom; then check the home screen's label.
+3. Test on the console: the Switch keyboard, Wi-Fi dropping mid-stream, the Settings panel with the L+R+Minus+Plus
+   combo, the "(R) twice" screen.
+4. HOME menu entry, once it all works.
 
 Open risks: Switch-shim differences the PC harness cannot show. A crash can lose up to the last second of the log.
 
@@ -350,6 +351,6 @@ Open risks: Switch-shim differences the PC harness cannot show. A crash can lose
   text says the same). Turning it on draws a D-pad, A/B/X/Y, Steam button and bumper arrows over the picture, and
   Steam on the PC announces "Remote Play Touch Controller" as an extra controller. The physical Pro Controller kept
   working at the same time, so touch and Joy-Cons are separate controllers rather than one replacing the other.
-- Not verified: pressing the drawn buttons. Injected finger and mouse events did not press them in the harness (they did
-  open and operate the four-finger menu), so this could be the test or the app; a real touch is the check.
+- Pressing the drawn buttons: injected events did not press them in the PC harness, but on the console the tester reports
+  the touch controls work.
 - While a stream runs, controller input goes to the PC, not to Valve's menus; hold Minus (Back) to reach them.
