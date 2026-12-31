@@ -186,6 +186,8 @@ static ssize_t b_read(int fd, void *p, size_t n) {
 }
 static ssize_t b_read_chk(int fd, void *p, size_t n, size_t bos) { if (n > bos) chk_fail("read"); return b_read(fd, p, n); }
 static ssize_t b_write(int fd, const void *p, size_t n) {
+    if (fd == 1 || fd == 2) { log_guest_text(p, n); return (ssize_t)n; }
+    fd = shim_unalias_fd(fd);
     if (vfd_range(fd)) return vfd_ret(vfd_write(fd, p, n));
     return FAILFIX(write(fd, p, n), -1);
 }

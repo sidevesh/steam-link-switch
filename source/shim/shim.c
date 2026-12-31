@@ -152,3 +152,50 @@ void guest_thread_init(void) {
     blk[5] = canary ? canary : 0x5a17c0de0badf00dull;
     __asm__ volatile("msr tpidr_el0, %0" ::"r"(blk));
 }
+
+// "libQt5Core_arm64-v8a.so + 0x1234" for an address inside a loaded guest library, else just the address.
+void shim_where(uint64_t addr, char *out, size_t n) {
+    for (ElfLib *l = g_shim_loader ? g_shim_loader->libs : NULL; l; l = l->next)
+        if (addr >= l->base && addr < l->base + l->span) { snprintf(out, n, "%s + 0x%llx", l->name, (unsigned long long)(addr - l->base)); return; }
+    snprintf(out, n, "0x%llx", (unsigned long long)addr);
+}
+
+// ---------------------------------------------------------------- copies of descriptors
+// A copy made with dup() or fcntl(F_DUPFD) of a real socket cannot be used for waiting on the console (polling it
+// fails, and the epoll wait the guest builds on it then fails altogether). So the copy is only a number that
+// stands for the original: calls with it go to the original, and the original stays open until every copy is closed.
+#define ALIAS_BASE 1100
+#define ALIAS_COUNT 64
+static int g_alias_real[ALIAS_COUNT];
+static uint8_t g_dups[1024], g_pending[1024];
+static Mutex g_alias_mtx;
+
+int shim_unalias_fd(int fd) {
+    return fd >= ALIAS_BASE && fd < ALIAS_BASE + ALIAS_COUNT && g_alias_real[fd - ALIAS_BASE] ? g_alias_real[fd - ALIAS_BASE] : fd;
+}
+int shim_alias_fd(int fd) {
+    fd = shim_unalias_fd(fd);
+    int r = -1;
+    mutexLock(&g_alias_mtx);
+    for (int i = 0; i < ALIAS_COUNT && r < 0; i++)
+        if (!g_alias_real[i] && fd > 0 && fd < 1024) { g_alias_real[i] = fd; g_dups[fd]++; r = ALIAS_BASE + i; }
+    mutexUnlock(&g_alias_mtx);
+    return r;
+}
+// What to really close when the guest closes `fd`: that descriptor, another (when the last copy goes), or -1 for nothing yet.
+int shim_fd_closing(int fd) {
+    int r = fd;
+    mutexLock(&g_alias_mtx);
+    if (fd >= ALIAS_BASE && fd < ALIAS_BASE + ALIAS_COUNT && g_alias_real[fd - ALIAS_BASE]) {
+        const int real = g_alias_real[fd - ALIAS_BASE];
+        g_alias_real[fd - ALIAS_BASE] = 0;
+        if (g_dups[real]) g_dups[real]--;
+        r = (!g_dups[real] && g_pending[real]) ? real : -1;
+        if (r >= 0) g_pending[real] = 0;
+    } else if (fd > 0 && fd < 1024 && g_dups[fd]) {
+        g_pending[fd] = 1; // closed by the guest, but copies are still in use
+        r = -1;
+    }
+    mutexUnlock(&g_alias_mtx);
+    return r;
+}

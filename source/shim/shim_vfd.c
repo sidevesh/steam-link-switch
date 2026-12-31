@@ -17,7 +17,11 @@ static long ret(long r) { // vfd result -> libc convention, errno already in Lin
 }
 
 static int real_poll(VfdPollfd *fds, unsigned n, int timeout_ms) {
-    const int r = poll((struct pollfd *)fds, n, timeout_ms);
+    struct pollfd real[128];
+    if (n > 128) { errno = 22; return -22; }
+    for (unsigned i = 0; i < n; i++) { real[i] = *(struct pollfd *)&fds[i]; real[i].fd = shim_unalias_fd(fds[i].fd); }
+    const int r = poll(real, n, timeout_ms);
+    for (unsigned i = 0; i < n; i++) fds[i].revents = real[i].revents;
     return r < 0 ? -shim_errno_to_linux(errno) : r;
 }
 
@@ -40,9 +44,15 @@ static int b_epoll_create(int size) {
     if (size <= 0) { errno = 22; return -1; }
     return b_epoll_create1(0);
 }
-static int b_epoll_ctl(int epfd, int op, int fd, VfdEpollEvent *ev) { return (int)ret(vfd_epoll_ctl(epfd, op, fd, ev)); }
+static int b_epoll_ctl(int epfd, int op, int fd, VfdEpollEvent *ev) {
+    const int r = (int)ret(vfd_epoll_ctl(epfd, op, fd, ev));
+    shim_gap("epoll_ctl epfd %d op %d fd %d events %x -> %d", epfd, op, fd, ev ? ev->events : 0, r);
+    return r;
+}
 static int b_epoll_wait(int epfd, VfdEpollEvent *out, int max, int timeout_ms) {
-    return (int)ret(vfd_epoll_wait(epfd, out, max, timeout_ms, real_poll));
+    const int r = (int)ret(vfd_epoll_wait(epfd, out, max, timeout_ms, real_poll));
+    shim_gap("epoll_wait epfd %d (timeout %d ms) -> %d%s", epfd, timeout_ms, r, r > 0 ? " ready" : "");
+    return r;
 }
 static int b_socketpair(int domain, int type, int protocol, int fds[2]) {
     (void)protocol;

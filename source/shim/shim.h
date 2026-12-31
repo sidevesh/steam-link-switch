@@ -52,6 +52,32 @@ extern ElfLoader *g_shim_loader;
 // Every thread that runs guest code must call this once: it points TPIDR_EL0 at
 // a bionic-style TLS block (stack-protector canary lives at +0x28).
 void guest_thread_init(void);
+// A request the shim could not or would not honour (an option ignored, a feature missing, a lookup that failed).
+// Each different message is logged once, so a run lists all of its gaps without repeating them.
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+static inline void shim_gap(const char *fmt, ...) {
+    static uint32_t seen[128];
+    static int count;
+    char msg[200];
+    va_list ap; va_start(ap, fmt); vsnprintf(msg, sizeof msg, fmt, ap); va_end(ap);
+    uint32_t h = 2166136261u;
+    for (const char *c = msg; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
+    h |= 1;
+    for (int i = 0; i < count; i++) if (seen[i] == h) return;
+    if (count >= 128) return;
+    seen[count++] = h;
+    shim_log("[gap] %s\n", msg);
+}
+int shim_unalias_fd(int fd);   // the real descriptor behind a copy made with dup()
+int shim_alias_fd(int fd);     // a copy of a real descriptor
+int shim_fd_closing(int fd);   // which descriptor to really close, or -1
+void shim_set_trace(bool on); // list every file the guest touches, not only the missing ones
+void watchdog_register(const char *name); // threads to look at if the start-up hangs
+void watchdog_unregister(void);
+void watchdog_start(void);
+void shim_where(uint64_t addr, char *out, size_t n); // library and offset of a guest address, for the log
 
 // Names recorded for unresolved stubs (for diagnostics).
 int shim_unresolved_count(void);
