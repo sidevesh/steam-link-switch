@@ -341,7 +341,7 @@ static jvalue invoke(jobject self, jmethodID mid, const jvalue *args) {
     MethodDef *m = (MethodDef *)mid;
     if (!m) { shim_log("[jni] call through NULL jmethodID\n"); return JV0(); }
     if (!m->fn) { // a method of a tolerated class: the host may answer, otherwise zero / null
-        if (!m->seen) { m->seen = 1; shim_log("[jni] first call: %s.%s%s\n", m->owner->name, m->name, m->sig); }
+        if (!m->seen) { m->seen = 1; shim_log("[jni] first call (answered by the app, or 0/null if it has no answer): %s.%s%s\n", m->owner->name, m->name, m->sig); }
         return dynamic_value(m, self, args);
     }
     if (!m->seen) { m->seen = 1; shim_log("[jni] first call: %s%s\n", m->name, m->sig); }

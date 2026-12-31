@@ -1,5 +1,6 @@
 // Bionic / Android NDK compatibility shim for guest libraries.
 #pragma once
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 

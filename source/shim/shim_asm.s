@@ -25,6 +25,28 @@ unresolved_common:
     mov w0, w16
     b shim_unresolved_hit
 
+//  * noop_stub_table: stand-ins that do nothing (answer 0, "not supported" or NULL) are reached through
+//    these, so the log can say which of them the guest really used and from where. The jump keeps the
+//    caller's return address, and the answer goes straight back to the caller.
+    .macro NOOP n
+    mov w16, #\n
+    b noop_common
+    .endm
+
+    .balign 8
+    .global noop_stub_table
+noop_stub_table:
+    .set nidx, 0
+    .rept 256
+    NOOP %nidx
+    .set nidx, nidx+1
+    .endr
+
+noop_common:
+    mov w0, w16
+    mov x1, x30
+    b shim_noop_hit
+
 // jmp_buf layout (bionic's jmp_buf is far larger than we need):
 //   0:x19 8:x20 16:x21 24:x22 32:x23 40:x24 48:x25 56:x26 64:x27 72:x28 80:x29 88:x30 96:sp
 //   104..160: d8-d15

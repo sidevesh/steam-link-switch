@@ -3,6 +3,8 @@
 #include "qt/qt_stubs.h"
 
 #include <stdarg.h>
+#include <errno.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -80,6 +82,44 @@ static void add_table(const ShimSym *t, size_t n) {
     }
 }
 
+// ---------------------------------------------------------------- stand-ins that do nothing
+// The libc stand-ins that only answer "fine", "not supported" or NULL are the quiet gaps: nothing fails
+// visibly when the guest relies on one. Each is reached through a stub that logs its first call.
+#define MAX_NOOP 256
+extern char noop_stub_table[]; // MAX_NOOP stubs of 8 bytes, see shim_asm.s
+static struct { char name[40]; long ret; int err; bool hit; } g_noop[MAX_NOOP];
+static int g_noop_count;
+extern int shim_ret0();
+extern int shim_ret_enosys();
+extern void *shim_ret_null();
+
+long shim_noop_hit(unsigned idx, uint64_t lr) {
+    if (idx >= MAX_NOOP) return 0;
+    errno = g_noop[idx].err;
+    if (!g_noop[idx].hit) {
+        g_noop[idx].hit = true;
+        char w[96];
+        shim_where(lr, w, sizeof w);
+        shim_log("[stub] %s is not implemented (answers %ld%s), first called from %s\n", g_noop[idx].name, g_noop[idx].ret,
+                 g_noop[idx].err ? ", errno set" : "", w);
+    }
+    return g_noop[idx].ret;
+}
+
+static void *noopify(const char *name, void *impl) {
+    long ret; int err;
+    if (impl == (void *)shim_ret0) { ret = 0; err = 0; }
+    else if (impl == (void *)shim_ret_enosys) { ret = -1; err = 38; }
+    else if (impl == (void *)shim_ret_null) { ret = 0; err = 0; }
+    else return impl;
+    for (int i = 0; i < g_noop_count; i++)
+        if (!strcmp(g_noop[i].name, name)) return noop_stub_table + i * 8;
+    if (g_noop_count >= MAX_NOOP) return impl;
+    snprintf(g_noop[g_noop_count].name, sizeof g_noop[0].name, "%s", name);
+    g_noop[g_noop_count].ret = ret; g_noop[g_noop_count].err = err;
+    return noop_stub_table + g_noop_count++ * 8;
+}
+
 void shim_init(void) {
     add_table(g_shim_libc, g_shim_libc_count);
     add_table(g_shim_pthread, g_shim_pthread_count);
@@ -96,7 +136,7 @@ void shim_init(void) {
 void *shim_lookup(const char *name) {
     uint32_t h = name_hash(name) & (HASH_SIZE - 1);
     while (g_hash[h]) {
-        if (!strcmp(g_hash[h]->name, name)) return g_hash[h]->addr;
+        if (!strcmp(g_hash[h]->name, name)) return noopify(name, g_hash[h]->addr);
         h = (h + 1) & (HASH_SIZE - 1);
     }
     return qt_stub_gl(name); // Qt links OpenGL it does not use for the menus

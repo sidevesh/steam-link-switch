@@ -72,11 +72,31 @@ static FILE *tof(void *f) {
     return (FILE *)f;
 }
 
-static int b_fprintf(void *f, const char *fmt, ...) { va_list a; va_start(a, fmt); int r = vfprintf(tof(f), fmt, a); va_end(a); return r; }
-static int b_vfprintf(void *f, const char *fmt, va_list a) { return vfprintf(tof(f), fmt, a); }
-static int b_fputs(const char *s, void *f) { return fputs(s, tof(f)); }
-static int b_fputc(int c, void *f) { return fputc(c, tof(f)); }
-static size_t b_fwrite(const void *p, size_t s, size_t n, void *f) { return fwrite(p, s, n, tof(f)); }
+// What the guest prints to its standard output and error is its own log (Valve's code reports problems there).
+static void log_guest_text(const void *p, size_t n) {
+    static Mutex mtx;
+    static char line[400];
+    static size_t len;
+    mutexLock(&mtx);
+    for (size_t i = 0; i < n; i++) {
+        const char c = ((const char *)p)[i];
+        if (c == '\n' || len == sizeof line - 1) { if (len) { line[len] = 0; shim_log("[guest] %s\n", line); } len = 0; }
+        if (c != '\n') line[len++] = c;
+    }
+    mutexUnlock(&mtx);
+}
+static bool is_std_out(void *f) {
+    uintptr_t a = (uintptr_t)f, b = (uintptr_t)g_bionic_sF;
+    return a >= b + BSF && a < b + sizeof g_bionic_sF; // stdout and stderr
+}
+static int b_vfprintf(void *f, const char *fmt, va_list a) {
+    if (is_std_out(f)) { char buf[1024]; int r = vsnprintf(buf, sizeof buf, fmt, a); log_guest_text(buf, strnlen(buf, sizeof buf)); return r; }
+    return vfprintf(tof(f), fmt, a);
+}
+static int b_fprintf(void *f, const char *fmt, ...) { va_list a; va_start(a, fmt); int r = b_vfprintf(f, fmt, a); va_end(a); return r; }
+static int b_fputs(const char *s, void *f) { if (is_std_out(f)) { log_guest_text(s, strlen(s)); return 1; } return fputs(s, tof(f)); }
+static int b_fputc(int c, void *f) { if (is_std_out(f)) { char ch = (char)c; log_guest_text(&ch, 1); return c; } return fputc(c, tof(f)); }
+static size_t b_fwrite(const void *p, size_t s, size_t n, void *f) { if (is_std_out(f)) { log_guest_text(p, s * n); return n; } return fwrite(p, s, n, tof(f)); }
 static size_t b_fread(void *p, size_t s, size_t n, void *f) { return fread(p, s, n, tof(f)); }
 static char *b_fgets(char *s, int n, void *f) { return fgets(s, n, tof(f)); }
 static char *b_fgets_chk(char *s, int n, size_t sz, void *f) { (void)sz; return fgets(s, n, tof(f)); }
@@ -113,7 +133,16 @@ static size_t b_strlen_chk(const char *s, size_t sl) { size_t n = strnlen(s, sl)
 static char *b_strchr_chk(const char *s, int c, size_t sl) { (void)sl; return strchr(s, c); }
 static int b_vsnprintf_chk(char *d, size_t n, int fl, size_t dl, const char *f, va_list a) { (void)fl; if (n > dl) chk_fail("vsnprintf"); return vsnprintf(d, n, f, a); }
 static int b_vsprintf_chk(char *d, int fl, size_t dl, const char *f, va_list a) { (void)fl; return vsnprintf(d, dl, f, a); }
-static void b_stack_chk_fail(void) { shim_fatal("stack smashing detected (guest canary mismatch)"); }
+static void b_stack_chk_fail(void) {
+    // Say which library function noticed it, so the check can be found in the library without a crash report.
+    const uint64_t lr = (uint64_t)__builtin_return_address(0);
+    char m[200];
+    snprintf(m, sizeof m, "stack smashing detected (guest canary mismatch) at 0x%llx", (unsigned long long)lr);
+    for (ElfLib *l = g_shim_loader ? g_shim_loader->libs : NULL; l; l = l->next)
+        if (lr >= l->base && lr < l->base + l->span)
+            snprintf(m, sizeof m, "stack smashing detected (guest canary mismatch) in %s + 0x%llx", l->name, (unsigned long long)(lr - l->base));
+    shim_fatal(m);
+}
 static void b_assert2(const char *file, int line, const char *func, const char *msg) {
     char m[256]; snprintf(m, sizeof m, "assert failed: %s (%s:%d %s)", msg, file, line, func ? func : "?"); shim_fatal(m);
 }
@@ -246,8 +275,10 @@ static void *b_readdir(void *h) {
 }
 static int b_closedir(void *h) { BDir *b = h; int r = closedir(b->d); free(b); return r; }
 
-static int ret0() { return 0; }
-static int ret_enosys() { errno = 38; return -1; }
+int shim_ret0() { return 0; }
+int shim_ret_enosys() { errno = 38; return -1; }
+#define ret0 shim_ret0
+#define ret_enosys shim_ret_enosys
 
 // ------------------------------------------------------------------ time
 static int b_clock_gettime(int clk, struct timespec *ts) {
@@ -304,7 +335,7 @@ static long b_sysconf(int name) {
     case 2: return 100;                      // _SC_CLK_TCK
     case 4: return 1024;                     // _SC_OPEN_MAX
     case 0: return 0x200000;                 // _SC_ARG_MAX
-    default: errno = 22; return -1;
+    default: shim_gap("sysconf: name %d not supported", name); errno = 22; return -1;
     }
 }
 static unsigned long b_getauxval(unsigned long type) {
@@ -325,7 +356,8 @@ static int b_getentropy(void *p, size_t n) { randomGet(p, n); return 0; }
 static void b_exit(int c) { exit(c); }
 static void b__exit(int c) { _exit(c); }
 static int b_getpwuid_r(unsigned u, void *pw, char *b, size_t l, void **res) { (void)u; (void)pw; (void)b; (void)l; *res = NULL; return 2; }
-static void *b_null() { return NULL; }
+void *shim_ret_null() { return NULL; }
+#define b_null shim_ret_null
 static int b_pathconf(const char *p, int n) { (void)p; (void)n; return 255; }
 static int b_isatty(int fd) { return fd >= 0 && fd < 3; }
 

@@ -26,7 +26,7 @@ static void *b_dlopen(const char *file, int flags) {
         l = elf_load(g_shim_loader, n);
         if (l) elf_run_init(g_shim_loader);
     }
-    if (!l) { snprintf(g_dlerr, sizeof g_dlerr, "library \"%s\" not found", file); g_dlerr_set = 1; }
+    if (!l) { snprintf(g_dlerr, sizeof g_dlerr, "library \"%s\" not found", file); g_dlerr_set = 1; shim_gap("dlopen: library %s not found", file); }
     return l;
 }
 
@@ -38,7 +38,7 @@ static void *b_dlsym(void *h, const char *name) {
     } else {
         p = elf_lookup(g_shim_loader, (ElfLib *)h, name);
     }
-    if (!p) { snprintf(g_dlerr, sizeof g_dlerr, "undefined symbol: %s", name); g_dlerr_set = 1; }
+    if (!p) { snprintf(g_dlerr, sizeof g_dlerr, "undefined symbol: %s", name); g_dlerr_set = 1; shim_gap("dlsym: %s not found", name); }
     return p;
 }
 

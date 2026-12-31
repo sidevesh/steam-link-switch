@@ -31,6 +31,7 @@ static int b_prop_get(const char *name, char *value) {
     else if (!strcmp(name, "ro.product.manufacturer")) v = named ? "" : "Nintendo";
     else if (!strcmp(name, "ro.build.version.sdk")) v = "30";
     else if (!strcmp(name, "ro.product.cpu.abi")) v = "arm64-v8a";
+    else shim_gap("system property %s asked for, answered with an empty value", name);
     strcpy(value, v); // callers pass a PROP_VALUE_MAX (92) buffer
     return (int)strlen(v);
 }
