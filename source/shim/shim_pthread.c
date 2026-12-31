@@ -86,10 +86,23 @@ static int p_cond_init(GCond *c, const int *attr) { memset(c, 0, BIONIC_SIZEOF_C
 static int p_cond_destroy(GCond *c) { (void)c; return 0; }
 static int p_cond_signal(GCond *c) { condvarWakeOne(&c->cv); return 0; }
 static int p_cond_broadcast(GCond *c) { condvarWakeAll(&c->cv); return 0; }
+// A wait that nobody ends is how a start-up hangs; say so in the log, with who is waiting.
+#define STUCK_NS 10000000000ull
+static void log_stuck(const char *what, void *caller) {
+    static int reported;
+    if (reported >= 12) return;
+    reported++;
+    char w[96];
+    shim_where((uint64_t)caller, w, sizeof w);
+    shim_log("[wait] still waiting after 10 s: %s, called from %s\n", what, w);
+}
 static int p_cond_wait(GCond *c, GMutex *m) {
     uint32_t me = m->owner, cnt = m->count;
     m->owner = 0;
-    condvarWait(&c->cv, &m->lock);
+    void *caller = __builtin_return_address(0);
+    for (bool logged = false; R_FAILED(condvarWaitTimeout(&c->cv, &m->lock, STUCK_NS)); ) {
+        if (!logged) { logged = true; log_stuck("pthread_cond_wait", caller); }
+    }
     m->owner = me ? threadGetCurHandle() : 0;
     m->count = cnt;
     return 0;
@@ -205,7 +218,9 @@ static void thread_entry(void *p) {
     guest_thread_init();
     t_self = g;
     g->tid = threadGetCurHandle();
+    { char w[24]; snprintf(w, sizeof w, "guest %p", (void *)g->fn); watchdog_register(w); }
     g->ret = g->fn(g->arg);
+    watchdog_unregister();
     run_thread_exit(g);
     mutexLock(&g_finished_mtx);
     g->next = g_finished;
@@ -246,6 +261,9 @@ static int p_create(GThread **out, const GAttr *attr, void *(*fn)(void *), void 
     GThread *g = calloc(1, sizeof *g);
     if (!g) return 11;
     g->fn = fn; g->arg = arg; g->detached = attr && (attr->flags & 1);
+    char w[96];
+    shim_where((uint64_t)fn, w, sizeof w);
+    shim_log("[thread] start %s, stack %zu KiB\n", w, ss >> 10);
     Result rc = threadCreate(&g->t, thread_entry, g, NULL, ss, PREEMPTIVE_PRIORITY, -2); // libnx owns the stack
     if (R_FAILED(rc)) { shim_log("threadCreate failed 0x%x\n", rc); free(g); return 11; }
     // filled in first: once running, a detached thread may finish and be released at any moment
@@ -289,8 +307,11 @@ static void p_cleanup_pop(BCleanup *c, int execute) { if (execute && c->routine)
 static int s_init(GSem *s, int pshared, unsigned v) { (void)pshared; memset(s, 0, BIONIC_SIZEOF_SEM); s->count = v; return 0; }
 static int s_destroy(GSem *s) { (void)s; return 0; }
 static int s_wait(GSem *s) {
+    void *caller = __builtin_return_address(0);
+    bool logged = false;
     mutexLock(&s->m);
-    while (s->count == 0) condvarWait(&s->cv, &s->m);
+    while (s->count == 0)
+        if (R_FAILED(condvarWaitTimeout(&s->cv, &s->m, STUCK_NS)) && !logged) { logged = true; log_stuck("sem_wait", caller); }
     s->count--;
     mutexUnlock(&s->m);
     return 0;

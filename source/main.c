@@ -124,6 +124,8 @@ static bool run_app(void) {
     // Valve's threads and code are still there afterwards, so returning to the Homebrew Menu in the
     // same process is not safe: closing Steam Link closes the whole application.
     __nx_applet_exit_mode = 1;
+    watchdog_register("main");
+    watchdog_start();
     return menus_run(&g_loader);
 }
 
@@ -184,6 +186,7 @@ int main(void) {
 
     shim_log("Steam Link for Horizon\n");
     shim_init();
+    { struct stat ts; shim_set_trace(stat(APP_DIR "/trace.txt", &ts) == 0); } // a file with this name asks for the full list of files touched
     diag_log_environment();
     guest_thread_init();
     use_system_language();

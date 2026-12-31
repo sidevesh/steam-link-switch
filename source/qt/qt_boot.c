@@ -136,6 +136,7 @@ static void *native(const char *name) {
 static void *qt_thread(void *arg) {
     (void)arg;
     qt_boot_thread_start();
+    watchdog_register("qt");
     Plain start = (Plain)native("startQtApplication");
     if (start) start(jni_get_env(), g_class);
     shim_log("[qt] startQtApplication returned\n");
