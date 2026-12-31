@@ -44,6 +44,23 @@ test/run.sh        # needs tools/extract-libs.sh to have been run
 
 `tools/coverage.py` reports which of the libraries' imports the shim provides.
 
+## On a real Switch
+
+The app writes `/switch/steamlink/log.txt` (and keeps the last run as `log.prev.txt`). With an FTP homebrew such as
+ftpd running, fetching it is the quickest loop: upload `steamlink.nro`, start the app (hold R while launching a
+game), close it, start ftpd, read the log. Notes:
+
+- Lines starting with `[stub]` are libc functions the shim only pretends to implement; `[gap]` lines are requests it
+  refused or ignored; `[file]` lines are files the guest looked for in vain; `[sdl ...]` lines are Valve's own log.
+- An empty file `/switch/steamlink/trace.txt` turns on detail: every file touched, the network calls (with sizes),
+  and a watchdog that writes where each thread is after 20 and 40 seconds. Delete the file for normal runs.
+- After a crash, `/atmosphere/crash_reports/*.log` has the addresses; `addr2line -f -C -e steamlink.elf <offset>` (from
+  the devkitA64 tools in the Docker image) names the function. The load address is the module list's `steamlink` entry.
+- Wi-Fi: the console must be on the same network as the PC (the scan uses the network's own broadcast address);
+  the bandwidth limit (40 Mbit/s by default) is written to `data/streaming_settings.bin` only when that file is
+  missing, so delete it to get the default back.
+- The PC side needs nothing but Steam. For packet captures on Windows, `pktmon` is built in.
+
 ## Test helpers
 
 `test/qtboot/run.sh` takes a few options for the PC test: `LIVE=<folder>` to find, pair with and stream from a real PC;

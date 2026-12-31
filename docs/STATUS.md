@@ -3,15 +3,17 @@
 ## Where things stand
 
 **Running on a real Switch** (firmware 20.5.0, Atmosphère 1.9.5, started by holding R while launching a game).
-Verified there: the menus, controllers (single and dual Joy-Con, Pro Controller, wireless), the help links, finding
-computers on the network and through Steam's servers, pairing, the network test, and streaming. The first runs
+Reported working by the tester there: the menus, controllers (single and dual Joy-Con, wireless), the help links,
+finding computers on the network and through Steam's servers, pairing (with the PIN typed into Steam on the PC), the
+network test (with the bandwidth limit, see below), and streaming with picture and the PC's mouse cursor. The first runs
 on the console needed the fixes listed under "First runs on a real Switch" below.
 
 Not done yet:
 - The home screen's connection label ("Slow Connection") does not follow the network test: after a test that ends
   "excellent" it still says Slow. It probably comes from timing samples kept from real stream sessions
   (`streaming_stats.bin` in the data folder); not confirmed.
-- Hardware video decoding, speed and sound quality have only been judged by eye; no measurements.
+- Video speed, sound quality and latency have only been judged by eye; nothing is measured. Rumble, motion, the Switch
+  keyboard, docking, the console-nickname device name and the touch controls have not been reported on yet.
 - Reconnecting after a network drop is left to Steam Link's own behaviour.
 - Pressing the drawn touch controls has not been checked (see "Touch controls" below).
 - No HOME-menu icon yet; that comes after it is proven to work.
@@ -39,8 +41,8 @@ Worked around:
   `mkdir`). Where the guest gets the first `sdmc:` from is not confirmed.
 - Messages to 255.255.255.255 never reach the network from the console, so every one is also sent to the
   network's own broadcast address (from `nifm`). Netlink (`getifaddrs`) is not implemented, nor is IPv6.
-- Buffer sizes: Valve asks for 4 MiB; the console only starts sockets with at most 1 MiB, so a refused size is halved
-  until it works and success is reported.
+- Buffer sizes: Valve asks for 4 MiB; the console only starts sockets with at most 1 MiB (2 and 4 MiB: sockets fail
+  to open), so a refused size is halved until it works and success is reported. The size makes no difference to read speed.
 - `dup()` of a socket cannot be polled on the console; a copy is only a number that stands for the original.
 - Valve's receive loop reads "until nothing is left" while holding its socket lock. During the speed test the
   console is slower than the PC, so it never ended and no report could be sent; after 32 packets in a row one read
@@ -65,7 +67,13 @@ Debugging aids (all quiet unless asked for):
   the shim only pretends to do, what it refuses and what the guest looked for and did not find.
 - A file `switch/steamlink/trace.txt` turns on the detail: every file touched, and the network calls with the bytes
   sent and received.
-- After 20 and 40 seconds a watchdog writes where every thread stands, so a hang leaves something in the log.
+  With it, a watchdog also writes where every thread stands after 20 and 40 seconds, so a hang leaves something in
+  the log.
+- Valve's own messages (SDL's log: the speed test's result line, session states, "Got control packet ...") are
+  written to `log.txt` as `[sdl category/priority] ...`; the stream client's own `streaming_client.log` is in the
+  data folder.
+- Crash reports are in `/atmosphere/crash_reports/`; the addresses in them can be turned into functions with
+  `addr2line` on `steamlink.elf` (the program's load address is in the report's module list).
 
 ## What Steam Link 1.4.9 is (analysed from the APKMirror bundle)
 
@@ -91,28 +99,29 @@ so loading it and providing the imports is far less work than a reimplementation
 
 ## What was checked where
 
-The first section was written before the first run on a Switch; "PC" means checked on the PC (qemu or native host test); "live" means done under
-qemu against a real Windows gaming PC (2026-12-09); "built" means it compiles and links into the NRO and nothing
-more. The live runs use Linux stand-ins for the Switch's system layer and a software renderer.
+"PC" means checked on the PC (qemu or native host test); "live" means done under qemu against a real Windows gaming
+PC (2026-12-09), with Linux stand-ins for the Switch's system layer and a software renderer; "built" means it
+compiles and links into the NRO and nothing more; **Switch** means reported or seen in the log on a real console
+(2026-12-31).
 
 | Item | State |
 |---|---|
-| Loader, bionic shim | PC (loader against the real libraries), built |
-| Valve's menus (libshell / Qt) | PC: boot, paint, touch through welcome, discovery and main screen. Switch host built |
+| Loader, bionic shim | PC (loader against the real libraries); **Switch: runs** after the fixes below |
+| Valve's menus (libshell / Qt) | PC: boot, paint, touch through welcome, discovery and main screen; **Switch: boot, paint, controllers, help links** |
 | pipe / socketpair / eventfd / epoll | PC |
-| Discovery, pairing, network test | live; Switch storage built (current folder = `/switch/steamlink/data`) |
-| Start the stream, return to menus, stream again | live; the Switch window hand-over built |
+| Discovery, pairing, network test | live; **Switch: works**, with the subnet-broadcast workaround and the 40 Mbit/s bandwidth limit (below) |
+| Start the stream, return to menus, stream again | live; **Switch: the stream starts and plays**; returning to the menus and streaming again not reported |
 | Controllers in Valve's menus (every type) | PC, with the real controller code; menus told nothing during a stream |
-| Video decode (H.264, HEVC) | live H.264, software decoding; HEVC PC; nvtegra path built |
-| Video on screen, PC cursor | live picture through our presenter (software renderer); GLES, colour range, cursor built |
-| Controllers, Minus+Plus, controller changes | live input, Steam button and stream menu; Steam knows a Pro Controller and a Joy-Con pair; hardware side built |
-| Audio | live: stream opens and decodes (silent output on the PC) |
+| Video decode (H.264, HEVC) | live H.264, software decoding; HEVC PC; **Switch: picture plays**, speed not measured |
+| Video on screen, PC cursor | live picture through our presenter (software renderer); **Switch: picture and cursor shown** (the cursor also shows under a touching finger, as Valve draws it) |
+| Controllers, Minus+Plus, controller changes | live input, Steam button and stream menu; **Switch: controllers work** in menus and streams |
+| Audio | live: stream opens and decodes (silent output on the PC); Switch: not reported |
 | Rumble, gyro (axes as in Moonlight-Switch) | built |
 | Settings panel and button hint (3 s) | logic and drawing PC; on-screen overlay built |
 | Keyboard in menus (edits what the box holds; number pad for number boxes) | PC (read, replace, box type); Switch keyboard built |
 | Keyboard in a stream (sends as typed) | change logic checked on the PC; built |
 | Surround mixed to stereo, microphone | built |
-| HOME / sleep pause, clean close | order PC; built |
+| HOME / sleep pause, clean close | order PC; **Switch: HOME pauses and closing works** (seen in the log) |
 | Touch (none passes behind the Settings panel) | PC |
 | Dock / undock; menus drawn at 1080p when docked | menus resizing PC; dock detection built |
 | Stream error messages, links (including the menus' Support page) | menus ask for the address: PC; browser built |
@@ -126,7 +135,7 @@ more. The live runs use Linux stand-ins for the Switch's system layer and a soft
 Each of these would have stopped the first stream on a Switch, and none was visible before:
 - Qt's "activity" must be the `SteamShellActivity` object, or `startStreaming` goes nowhere.
 - libmain aborts unless `SDL_GetVersion` says 3.5.0 or newer.
-- OpenSSL's CPU probe kills the menus on a CPU without SHA-512 (see the audit below); `OPENSSL_armcap=1` prevents it.
+- OpenSSL's CPU probe kills the menus on a CPU without SHA-512 (see the audit below); setting `OPENSSL_armcap` prevents it.
 - libmain asks `SDL.getContext()` with the signature `()Landroid/app/Activity;`.
 - libmain draws video only with SDL's `opengles2` (or Vulkan) renderer; this SDL build prefers desktop OpenGL.
 - After a stream the menus restart and take a new surface without releasing the old one.
@@ -201,9 +210,10 @@ plugin, roadmap item 5).
 - `libmain` (and the menu libraries) carry OpenSSL's CPU probe: it **runs** instructions, including SHA-512 ones the
   Switch CPU (Cortex-A57) lacks, and relies on a SIGILL handler, which the shim cannot provide. Found by running the PC
   test on qemu's `cortex-a57` model (`QEMU_CPU=cortex-a57`): the menus died with "Illegal instruction" while their
-  constructors ran. Fixed by setting `OPENSSL_armcap=1` before anything loads (OpenSSL then skips the probe and uses
-  only basic vector instructions); the same test then pairs and streams normally. Crypto is software-only, which is fine
-  at stream bitrates (not measured on hardware).
+  constructors ran. Fixed by setting `OPENSSL_armcap` before anything loads (OpenSSL then skips the probe). The PC
+  harness uses `1` (basic vector instructions only; qemu's model has no crypto); the app sets `61` (NEON, AES, SHA-1,
+  SHA-256, PMULL), which is what the console's Cortex-A57 has. The speed test went from about 3 to 45 Mbit/s when
+  that was switched on, which suggests software crypto was the limit before; not proven.
 - `libc++_shared` uses emulated TLS (`__emutls_get_address`), which rides on our pthread keys.
 
 ## First-run diagnostics
@@ -211,7 +221,8 @@ plugin, roadmap item 5).
 `source/loader/diag.c` logs Horizon/Atmosphere versions, applet type, which JIT syscalls the loader environment
 hints, process/ASLR/heap/alias sizes, a heap probe (32 MiB..1 GiB) and whether code-memory VA is
 available. The loader logs a breadcrumb before every library, reservation and per-segment mapping, and
-`log.txt` is fsynced per line, so a crash still leaves a trail.
+`log.txt` is flushed per line and synced by a background thread once a second, so a crash still leaves a trail
+(it did, on the console, for every crash).
 
 ## The Java -> native direction (activity emulation), found while scoping the video shim
 
@@ -249,7 +260,7 @@ without blocking and resume once it is closed and buttons are released.
 Motion sensors run only when the PC asks: the one caller of `SDL_SetGamepadSensorEnabled` in libmain is
 `CHIDDeviceSDLGamepad::Write`, which handles commands from the PC. Axes follow Moonlight-Switch (f1d672b).
 
-## Valve's stream menu (read from libmain 1.4.9; never run)
+## Valve's stream menu (read from libmain 1.4.9; not yet looked at on the console)
 
 Holding one button for 1 s (`CControllerOverlay::BProcessDeviceState`, 65536 units of 16.16 seconds) opens the tray.
 With "Controller Overlay: Default Button", `GetControllerOverlayButton` picks Back if the SDL mapping has Back plus
@@ -281,7 +292,7 @@ BT.709 limited video, positional A/B/X/Y by default.
 
 ## Lifecycle, input and system events
 From reading libmain (function names are present), the app's dex, devkitPro's SDL Switch backend (c329016),
-libnx (34f912a) and Moonlight-Switch (1a64439). Nothing here is hardware-tested.
+libnx (34f912a) and Moonlight-Switch (1a64439). Only the order of calls and HOME pausing (seen in the log) have been seen on the console.
 
 ### What Steam Link already does
 - Registers `CStreamPlayer::HandleLifeCycleEvent` as an SDL event watch. `SDL_EVENT_WILL_ENTER_BACKGROUND` ->
@@ -312,14 +323,14 @@ is tested (`test/lifecycle_test.c`).
 
 ## What's left
 
-1. **Run it on the Switch** and fix what the log shows. Everything above that is only "built" is unproven.
+1. Go through what is still only "built" on a Switch: audio, rumble, motion, the Switch keyboard, docking, the device
+   name, touch controls, returning to the menus after a stream.
 2. Reconnect behaviour after sleep or network loss, once observed.
-3. Video performance: if the copy is too slow, render the decoder's buffers directly.
-4. HOME menu entry, once it works.
+3. Video performance: measure it; if the copy is too slow, render the decoder's buffers directly.
+4. The home screen's connection label (see "Where things stand").
+5. HOME menu entry, once it all works.
 
-Open risks: Switch-shim differences the PC harness cannot show. The log no longer waits for the SD card on every line
-(a background thread syncs it once a second, so a crash can lose the last second); whether that removes the stutter is
-untested.
+Open risks: Switch-shim differences the PC harness cannot show. A crash can lose up to the last second of the log.
 
 ## Touch controls (PC test, 2026-12)
 

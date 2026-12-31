@@ -82,7 +82,7 @@ static void watch(void *arg) {
 }
 
 void watchdog_start(void) {
-    if (g_started) return;
+    if (g_started || !g_shim_trace) return; // only with switch/steamlink/trace.txt
     g_started = true;
     if (R_SUCCEEDED(threadCreate(&g_thread, watch, NULL, NULL, 0x8000, 0x3B, -2))) threadStart(&g_thread);
 }

@@ -62,7 +62,8 @@ static int hz_commit(uintptr_t base, void *stage, size_t span, const ElfRun *run
                  (runs[i].prot & ELF_PROT_R) ? 'r' : '-', (runs[i].prot & ELF_PROT_W) ? 'w' : '-', (runs[i].prot & ELF_PROT_X) ? 'x' : '-',
                  code_mem ? "CodeMemory" : "MapProcessCodeMemory");
         armDCacheFlush(src, len);
-        const uint64_t staged_sum = run_sum(src, len);
+        // The CodeMemory way once mapped something else than what was staged (all ones); that way is checked.
+        const uint64_t staged_sum = code_mem ? run_sum(src, len) : 0;
         uint32_t staged_head[4];
         memcpy(staged_head, src, sizeof staged_head);
         Result rc;
@@ -92,8 +93,7 @@ static int hz_commit(uintptr_t base, void *stage, size_t span, const ElfRun *run
             if (R_FAILED(rc)) { shim_log("svcSetProcessMemoryPermission failed: 0x%x (run %d prot=%d)\n", rc, i, runs[i].prot); return -1; }
         }
         if (runs[i].prot & ELF_PROT_X) armICacheInvalidate((void *)dst, len);
-        // Check the mapping shows what was staged; a crash later on is far harder to read than this.
-        if (run_sum((const uint8_t *)dst, len) != staged_sum) {
+        if (code_mem && run_sum((const uint8_t *)dst, len) != staged_sum) {
             const uint32_t *m = (const uint32_t *)dst;
             shim_log("mapped run %d differs from what was staged: staged %08x %08x %08x %08x, mapped %08x %08x %08x %08x\n", i,
                      staged_head[0], staged_head[1], staged_head[2], staged_head[3], m[0], m[1], m[2], m[3]);

@@ -100,23 +100,6 @@ static void net_note(const char *what, long result, const char *detail) {
     if (result < 0) shim_log("[net] %s %s -> %ld (failed, errno %d)\n", what, detail, result, errno);
     else shim_log("[net] %s %s -> %ld\n", what, detail, result);
 }
-// The first bytes of a message and any readable text in it (a TLS hello carries the server name in the clear;
-// a short answer is usually an alert whose two bytes say what was wrong).
-static void net_peek(const char *what, int fd, const void *p, long n) {
-    static int shown;
-    if (!g_shim_trace) return;
-    if (n <= 0 || shown >= 16) return;
-    shown++;
-    const uint8_t *b = p;
-    char hex[3 * 24 + 1] = "", text[64] = "";
-    for (long i = 0; i < n && i < 24; i++) snprintf(hex + i * 3, 4, "%02x ", b[i]);
-    size_t best = 0, run = 0, at = 0;
-    for (long i = 0; i <= n; i++) {
-        if (i < n && b[i] >= 0x20 && b[i] < 0x7f) { if (!run++) at = (size_t)i; }
-        else { if (run > best) { best = run; snprintf(text, sizeof text, "%.*s", (int)(run < 60 ? run : 60), (const char *)b + at); } run = 0; }
-    }
-    shim_log("[net] %s fd %d content: %s%s%s\n", what, fd, hex, text[0] ? " text: " : "", text);
-}
 static void net_addr(const void *a, socklen_t al, char *out, size_t n) {
     const LSockIn *in = a;
     if (a && al >= sizeof *in && in->family == LX_AF_INET) {
@@ -205,7 +188,7 @@ static ssize_t n_send(int fd, const void *p, size_t n, int fl) {
     fd = shim_unalias_fd(fd);
     if (vfd_range(fd)) return vfd_ret(vfd_write(fd, p, n));
     const ssize_t r = RET(send(fd, p, n, msgflags_l2b(fl)));
-    if (r < 0 && errno != 11) net_note("send", r, ""); else if (r >= 0) { char t[24]; snprintf(t, sizeof t, "fd %d", fd); net_note("send", r, t); net_peek("send", fd, p, r); }
+    if (r < 0 && errno != 11) net_note("send", r, ""); else if (r >= 0) { char t[24]; snprintf(t, sizeof t, "fd %d", fd); net_note("send", r, t); }
     return r;
 }
 static ssize_t n_recv(int fd, void *p, size_t n, int fl) {
@@ -213,7 +196,7 @@ static ssize_t n_recv(int fd, void *p, size_t n, int fl) {
     if (vfd_range(fd)) return vfd_ret(vfd_read(fd, p, n));
     const ssize_t r = RET(recv(fd, p, n, msgflags_l2b(fl)));
     if (g_shim_trace && r < 0 && errno == 11) shim_gap("recv on fd %d would block", fd);
-    if (r < 0 && errno != 11) net_note("recv", r, ""); else if (r >= 0) { char t[24]; snprintf(t, sizeof t, "fd %d", fd); net_note("recv", r, t); net_peek("recv", fd, p, r); }
+    if (r < 0 && errno != 11) net_note("recv", r, ""); else if (r >= 0) { char t[24]; snprintf(t, sizeof t, "fd %d", fd); net_note("recv", r, t); }
     return r;
 }
 static ssize_t n_sendto(int fd, const void *p, size_t n, int fl, const void *a, socklen_t al) {
