@@ -2,16 +2,66 @@
 
 ## Where things stand
 
-**Not yet tested on a real Switch.** On a PC, using an emulated Switch-like processor, the app found a real gaming PC,
-paired, streamed Steam with sound, took controller input and stopped cleanly. Everything that depends on the console
-itself (hardware video decoding, speed, the on-screen keyboard) is untested.
+**Running on a real Switch** (firmware 20.5.0, Atmosphère 1.9.5, started by holding R while launching a game).
+Verified there: the menus, controllers (single and dual Joy-Con, Pro Controller, wireless), the help links, finding
+computers on the network and through Steam's servers, pairing, the network test, and streaming. The first runs
+on the console needed the fixes listed under "First runs on a real Switch" below.
 
 Not done yet:
-- Testing on a real Switch.
+- The network test reaches "successful up to 80 Mb/s" but the home screen then says "Slow Connection": the console
+  reads about 4,000 packets (45 Mbit/s) per second at most (see below), so the test sees loss at the top.
+- Hardware video decoding, speed and sound quality have only been judged by eye; no measurements.
 - Reconnecting after a network drop is left to Steam Link's own behaviour.
 - Pressing the drawn touch controls has not been checked (see "Touch controls" below).
 - No HOME-menu icon yet; that comes after it is proven to work.
 - PyroWave (a low-latency video mode) is not supported.
+
+## First runs on a real Switch (2026-12-31)
+
+What broke on the console, and what was done. "Worked around" means the cause is not understood or not fixed at its root.
+
+Fixed at the root:
+- The menu window was created without the OpenGL flag, which this SDL port needs to load EGL.
+- `pthread_attr_t` was 64 bytes in the shim; Android's is 56, so starting a Qt thread overwrote the stack guard.
+- There is no `/dev/urandom`: a reader that waits for its bytes spun forever. Opening it now gives a descriptor
+  that reads from the console's random source.
+- `inet_pton` answered "error" (true) for IPv6 text, so curl took every host name for an IP address and left the
+  server name out of the TLS hello; Steam's servers answered with an internal-error alert.
+
+Worked around:
+- Mapping a library's read-execute part with CodeMemory read back as all ones (cause unknown); the loader uses
+  `svcMapProcessCodeMemory` + `svcSetProcessMemoryPermission` first and checks every mapping against what it staged.
+- Qt tries to compile regular expressions to machine code (PCRE2 JIT). Memory that can run as code is refused, so Qt
+  falls back to its interpreter.
+- Paths: the console reports the current folder as `sdmc:/...`, which Valve's code takes as relative. `getcwd` and
+  `realpath` drop the prefix, and any path with `sdmc:` inside it is cut down to the last one (such a path crashes
+  `mkdir`). Where the guest gets the first `sdmc:` from is not confirmed.
+- Messages to 255.255.255.255 never reach the network from the console, so every one is also sent to the
+  network's own broadcast address (from `nifm`). Netlink (`getifaddrs`) is not implemented, nor is IPv6.
+- Buffer sizes: Valve asks for 4 MiB; the console only starts sockets with at most 1 MiB, so a refused size is halved
+  until it works and success is reported.
+- `dup()` of a socket cannot be polled on the console; a copy is only a number that stands for the original.
+- Valve's receive loop reads "until nothing is left" while holding its socket lock. During the speed test the
+  console is slower than the PC, so it never ended and no report could be sent; after 32 packets in a row one read
+  answers "nothing now" (only on non-blocking datagram sockets).
+- OpenSSL: probing for CPU features runs instructions without signal handling, so its capabilities are set by
+  hand: NEON, AES, SHA-1, SHA-256, PMULL (not SHA-512).
+
+Limits found by measuring (the numbers are in the 2026-12-31 log notes of the commits):
+- One read that returns a packet costs the console's network service 100 to 250 us, whatever the buffer size,
+  thread priority or session type, and several reading threads do not add up. About 4,000 packets per second
+  (about 45 Mbit/s) is the most one reader gets. An empty read costs 23 us.
+- The speed test's own result string is "average network time, deviation, frame loss, result", which is where
+  "Slow Connection" comes from; at the Switch's limit it will always show loss at the top.
+- The service has a "receive many packets in one call" command that libnx does not wrap; using it might raise the
+  limit, but needs raw service calls.
+
+Debugging aids (all quiet unless asked for):
+- `switch/steamlink/log.txt` (and `log.prev.txt`): every start; `[stub]`, `[gap]` and `[file]` lines list what
+  the shim only pretends to do, what it refuses and what the guest looked for and did not find.
+- A file `switch/steamlink/trace.txt` turns on the detail: every file touched, network calls, per-second packet
+  counters, and a sampling profiler (where each thread is, every 5 seconds).
+- After 20 and 40 seconds a watchdog writes where every thread stands, so a hang leaves something in the log.
 
 ## What Steam Link 1.4.9 is (analysed from the APKMirror bundle)
 
@@ -35,9 +85,9 @@ Android apps can't run on Horizon (no Android runtime), the protocol is undocume
 Steam Link client. But the native code is position-independent with a small, well-defined import surface,
 so loading it and providing the imports is far less work than a reimplementation.
 
-## Where things stand
+## What was checked where
 
-Nothing has run on a Switch yet. "PC" means checked on the PC (qemu or native host test); "live" means done under
+The first section was written before the first run on a Switch; "PC" means checked on the PC (qemu or native host test); "live" means done under
 qemu against a real Windows gaming PC (2026-12-09); "built" means it compiles and links into the NRO and nothing
 more. The live runs use Linux stand-ins for the Switch's system layer and a software renderer.
 

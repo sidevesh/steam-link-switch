@@ -77,6 +77,7 @@ static void sa_b2l(const struct sockaddr *b, void *l, socklen_t *ll) {
 }
 
 // What the network did, for the log: the first calls of each kind that failed, and the first few that worked.
+static void forget_nonblock(int fd);
 static void net_note(const char *what, long result, const char *detail) {
     if (!g_shim_trace && (result >= 0 || errno == 115)) return; // what worked, and connections still being made, only on request
     static struct { char key[32]; int n; } kinds[256];
@@ -187,6 +188,7 @@ static int n_socket(int dom, int type, int proto) {
     int d = dom_l2b(dom);
     if (d < 0) { shim_gap("socket: address family %d (type %d) is not supported", dom, type & LX_SOCK_TYPE_MASK); errno = 97; return -1; } // EAFNOSUPPORT
     int fd = RET(socket(d, type & LX_SOCK_TYPE_MASK, proto));
+    forget_nonblock(fd);
     { char t[48]; snprintf(t, sizeof t, "type %d", type & LX_SOCK_TYPE_MASK); net_note("socket", fd, t); }
     if (fd >= 0 && (type & LX_SOCK_NONBLOCK)) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
     return fd;
@@ -214,6 +216,7 @@ static int n_accept(int fd, void *a, socklen_t *al) {
     fd = shim_unalias_fd(fd);
     struct sockaddr_storage b; socklen_t bl = sizeof b;
     int r = RET(accept(fd, (struct sockaddr *)&b, &bl));
+    forget_nonblock(r);
     if (r >= 0 && a && al) sa_b2l((struct sockaddr *)&b, a, al);
     return r;
 }
@@ -277,14 +280,32 @@ static ssize_t n_sendto(int fd, const void *p, size_t n, int fl, const void *a, 
     }
     return r;
 }
+// Valve's receive loop reads "until nothing is left" while it holds its socket lock. The console hands over a packet
+// every 100 to 250 us, slower than a fast network sends them, so during the speed test something is always left:
+// the loop never ends, the lock is never given back, and nothing (not even the test's own reports) can be sent. So
+// after a long run of packets without a pause, one read on a non-blocking socket answers "nothing now"; the
+// descriptor still reports readable, and the loop is back at once, with the lock freed in between.
+#define YIELD_AFTER 32
+static uint16_t g_run[1024];     // packets read in a row without a pause, per descriptor
+static uint8_t g_nonblock[1024]; // 0 unknown, 1 non-blocking, 2 blocking
+static void forget_nonblock(int fd) { if (fd >= 0 && fd < 1024) { g_nonblock[fd] = 0; g_run[fd] = 0; } }
+static bool should_yield(int fd, int fl) {
+    if (fd < 0 || fd >= 1024 || ++g_run[fd] < YIELD_AFTER) return false;
+    if (!g_nonblock[fd]) { const int f = fcntl(fd, F_GETFL, 0); g_nonblock[fd] = f >= 0 && (f & O_NONBLOCK) ? 1 : 2; }
+    if (g_nonblock[fd] != 1 && !(fl & LX_MSG_DONTWAIT)) { g_run[fd] = 0; return false; }
+    g_run[fd] = 0;
+    return true;
+}
 static ssize_t n_recvfrom(int fd, void *p, size_t n, int fl, void *a, socklen_t *al) {
     fd = shim_unalias_fd(fd);
     if (vfd_range(fd) && al) *al = 0;
     if (!a || vfd_range(fd)) return n_recv(fd, p, n, fl);
+    if (should_yield(fd, fl)) { errno = 11; shim_gap("reads on fd %d pause every %d packets so that the loop around them lets go", fd, YIELD_AFTER); return -1; }
     struct sockaddr_storage b; socklen_t bl = sizeof b;
     const uint64_t t0 = g_shim_trace ? armTicksToNs(armGetSystemTick()) : 0;
     ssize_t r = RET(recvfrom(fd, p, n, msgflags_l2b(fl), (struct sockaddr *)&b, &bl));
     const uint64_t rtime = g_shim_trace ? armTicksToNs(armGetSystemTick()) - t0 : 0;
+    if (r < 0 && fd >= 0 && fd < 1024) g_run[fd] = 0;
     if (r < 0 && errno == 11) { if (g_shim_trace) shim_gap("recvfrom on fd %d would block", fd); udp_count(fd, 2, 0, rtime, n); }
     if (r >= 0) {
         udp_count(fd, 0, r, rtime, n);
@@ -419,6 +440,7 @@ static int n_fcntl(int fd, int cmd, ...) {
     case LX_F_GETFL: { int f = fcntl(fd, F_GETFL, 0); if (f < 0) { fixerr(); return -1; } return (f & O_NONBLOCK) ? LX_O_NONBLOCK : 0; }
     case LX_F_SETFL: { int f = fcntl(fd, F_GETFL, 0); if (f < 0) { fixerr(); return -1; }
               f = (arg & LX_O_NONBLOCK) ? (f | O_NONBLOCK) : (f & ~O_NONBLOCK);
+              forget_nonblock(fd);
               return RET(fcntl(fd, F_SETFL, f)); }
     default: shim_gap("fcntl: command %d not supported", cmd); errno = 22; return -1;
     }
@@ -431,6 +453,7 @@ static int n_ioctl(int fd, unsigned long req, ...) {
         int f = fcntl(fd, F_GETFL, 0);
         if (f < 0) { fixerr(); return -1; }
         f = (p && *p) ? (f | O_NONBLOCK) : (f & ~O_NONBLOCK);
+        forget_nonblock(fd);
         return RET(fcntl(fd, F_SETFL, f));
     }
     shim_gap("ioctl: request 0x%lx not supported", req);
