@@ -26,6 +26,13 @@ static void *hz_alloc_stage(size_t span) {
     return p;
 }
 
+// A sum over a mapped run, to compare what was staged with what the mapping shows.
+static uint64_t run_sum(const uint8_t *p, size_t len) {
+    uint64_t sum = 0;
+    for (size_t i = 0; i + 8 <= len; i += 8) sum = (sum << 1 | sum >> 63) ^ *(const uint64_t *)(p + i);
+    return sum;
+}
+
 static u32 prot_to_perm(int prot) {
     u32 p = 0;
     if (prot & ELF_PROT_R) p |= Perm_R;
@@ -36,9 +43,11 @@ static u32 prot_to_perm(int prot) {
 
 static int hz_commit(uintptr_t base, void *stage, size_t span, const ElfRun *runs, int nruns) {
     (void)span;
-    bool code_mem = envIsSyscallHinted(0x4B) && envIsSyscallHinted(0x4C);
     bool set_perm = envIsSyscallHinted(0x73) && envIsSyscallHinted(0x77) && envIsSyscallHinted(0x78) &&
                     envGetOwnProcessHandle() != INVALID_HANDLE;
+    // Mapping the process's own memory is preferred: on a real Switch (firmware 20.5, Atmosphere 1.9.5) a CodeMemory
+    // read-execute mapping read back as all ones, so the loader could not even read its own tables.
+    bool code_mem = !set_perm && envIsSyscallHinted(0x4B) && envIsSyscallHinted(0x4C);
     if (!code_mem && !set_perm) {
         shim_log("JIT/code memory unavailable (needs Atmosphere/hbloader with JIT syscalls).\n"
                  "Launch the app by holding R while starting a game (title takeover), not via the Album.\n");
@@ -53,6 +62,9 @@ static int hz_commit(uintptr_t base, void *stage, size_t span, const ElfRun *run
                  (runs[i].prot & ELF_PROT_R) ? 'r' : '-', (runs[i].prot & ELF_PROT_W) ? 'w' : '-', (runs[i].prot & ELF_PROT_X) ? 'x' : '-',
                  code_mem ? "CodeMemory" : "MapProcessCodeMemory");
         armDCacheFlush(src, len);
+        const uint64_t staged_sum = run_sum(src, len);
+        uint32_t staged_head[4];
+        memcpy(staged_head, src, sizeof staged_head);
         Result rc;
 
         if (code_mem) {
@@ -80,6 +92,13 @@ static int hz_commit(uintptr_t base, void *stage, size_t span, const ElfRun *run
             if (R_FAILED(rc)) { shim_log("svcSetProcessMemoryPermission failed: 0x%x (run %d prot=%d)\n", rc, i, runs[i].prot); return -1; }
         }
         if (runs[i].prot & ELF_PROT_X) armICacheInvalidate((void *)dst, len);
+        // Check the mapping shows what was staged; a crash later on is far harder to read than this.
+        if (run_sum((const uint8_t *)dst, len) != staged_sum) {
+            const uint32_t *m = (const uint32_t *)dst;
+            shim_log("mapped run %d differs from what was staged: staged %08x %08x %08x %08x, mapped %08x %08x %08x %08x\n", i,
+                     staged_head[0], staged_head[1], staged_head[2], staged_head[3], m[0], m[1], m[2], m[3]);
+            return -1;
+        }
     }
     return 0;
 }
