@@ -195,9 +195,9 @@ int main(void) {
     // would otherwise pick desktop OpenGL first.
     SDL_setenv_unsafe(SDL_HINT_RENDER_DRIVER, "opengles2", 1);
     // libmain's OpenSSL finds out what the CPU can do by trying instructions, including SHA-512 ones the
-    // Switch's CPU lacks, and has no way to survive that here. This setting skips the trying and allows only
-    // the basic vector instructions every ARM64 CPU has.
-    SDL_setenv_unsafe("OPENSSL_armcap", "1", 1);
+    // Switch's CPU lacks, and has no way to survive that here. This setting skips the trying and names what
+    // the console's CPU (a Cortex-A57 with the crypto extension, but no SHA-512) does have.
+    SDL_setenv_unsafe("OPENSSL_armcap", "61", 1); // NEON, AES, SHA-1, SHA-256, PMULL
     run();
 
     shim_set_log_file(NULL); // Valve's threads are still running and may log
