@@ -128,24 +128,57 @@ static int conv_open_flags(int f) {
     if (f & LX_O_NONBLOCK) r |= O_NONBLOCK;
     return r;
 }
+// The Switch has no /dev/urandom, and a program that reads it until it has its bytes never stops asking.
+// Opening it gives this one descriptor instead, and reads from it come from the console's random source.
+#define RANDOM_FD (VFD_BASE + VFD_COUNT)
+static bool is_random_dev(const char *p) { return !strcmp(p, "/dev/urandom") || !strcmp(p, "/dev/random"); }
+// Files the guest looked for and did not find, each (call, path) pair once. With the file switch/steamlink/trace.txt
+// on the SD card, the ones it did find are listed too, so the whole list of what it touches can be read at once.
+static bool g_trace_files;
+void shim_set_trace(bool on) { g_trace_files = on; }
+static void note_path(const char *what, const char *p, bool ok) {
+    static uint32_t seen[2048];
+    static int count, lines;
+    static Mutex mtx;
+    if (!p || (ok && !g_trace_files)) return;
+    uint32_t h = 2166136261u;
+    for (const char *c = what; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
+    for (const char *c = p; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
+    h = (h ^ ok) * 16777619u | 1; // never 0
+    mutexLock(&mtx);
+    bool fresh = lines < 1500 && count < 2048;
+    for (int i = 0; fresh && i < count; i++) if (seen[i] == h) fresh = false;
+    if (fresh) { seen[count++] = h; lines++; }
+    mutexUnlock(&mtx);
+    if (fresh) shim_log("[file] %s %s %s\n", what, p, ok ? "ok" : strerror(errno));
+}
+static void note_missing(const char *what, const char *p) { note_path(what, p, false); }
 static int b_open(const char *p, int fl, ...) {
     va_list a; va_start(a, fl); int mode = (fl & LX_O_CREAT) ? va_arg(a, int) : 0; va_end(a);
-    return FAILFIX(open(MAPPED(p), conv_open_flags(fl), mode), -1);
+    if (is_random_dev(p)) return RANDOM_FD;
+    const int fd = FAILFIX(open(MAPPED(p), conv_open_flags(fl), mode), -1);
+    note_path((fl & 3) ? "open(write)" : "open(read)", p, fd >= 0);
+    return fd;
 }
 static int b_open_2(const char *p, int fl) { return b_open(p, fl, 0); }
 static int b_openat(int dirfd, const char *p, int fl, ...) {
     va_list a; va_start(a, fl); int mode = (fl & LX_O_CREAT) ? va_arg(a, int) : 0; va_end(a);
-    if (p[0] == '/' || dirfd == LX_AT_FDCWD) return FAILFIX(open(p, conv_open_flags(fl), mode), -1);
+    if (is_random_dev(p)) return RANDOM_FD;
+    if (p[0] == '/' || dirfd == LX_AT_FDCWD) { const int fd = FAILFIX(open(p, conv_open_flags(fl), mode), -1); note_path("openat", p, fd >= 0); return fd; }
     errno = 38; return -1;
 }
 // Virtual descriptors (pipes, eventfd, epoll) are handled by vfd.c, everything else by newlib.
 static long vfd_ret(long r) { if (r < 0) { errno = (int)-r; return -1; } return r; }
 static int b_close(int fd) {
+    if (fd == RANDOM_FD) return 0;
+    if (!vfd_range(fd)) { fd = shim_fd_closing(fd); if (fd < 0) return 0; } // copies of a descriptor share one socket
     if (vfd_range(fd)) return (int)vfd_ret(vfd_close(fd));
     vfd_forget(fd); // it may be registered with an epoll set
     return FAILFIX(close(fd), -1);
 }
 static ssize_t b_read(int fd, void *p, size_t n) {
+    if (fd == RANDOM_FD) { randomGet(p, n); return (ssize_t)n; }
+    fd = shim_unalias_fd(fd);
     if (vfd_range(fd)) return vfd_ret(vfd_read(fd, p, n));
     return FAILFIX(read(fd, p, n), -1);
 }
@@ -291,8 +324,18 @@ static void *b_signal(int n, void *h) { (void)n; (void)h; return NULL; }
 typedef struct { void *p; size_t n; } MapRec;
 static MapRec g_maps[512];
 static Mutex g_maps_mtx;
+// Memory that can be run as code is refused. Qt's regular expressions try to compile themselves to machine code
+// (PCRE2 JIT) and, with plain memory handed back, jump into it and crash. Refused, they quietly use the
+// slower matcher.
+#define LX_PROT_EXEC 4
+static int b_mprotect(void *p, size_t len, int prot) {
+    (void)p; (void)len;
+    if (prot & LX_PROT_EXEC) { errno = 12; return -1; }
+    return 0;
+}
 static void *b_mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
-    (void)addr; (void)prot; (void)off;
+    (void)addr; (void)off;
+    if (prot & LX_PROT_EXEC) { errno = 12; return (void *)-1; }
     if (!(flags & LX_MAP_ANONYMOUS) || fd != -1) { errno = 38; return (void *)-1; }
     size_t n = (len + 0xfff) & ~0xfffull;
     void *p = aligned_alloc(0x1000, n);
@@ -460,7 +503,7 @@ const ShimSym g_shim_libc[] = {
     SHIM_AS("readdir", b_readdir), SHIM_AS("closedir", b_closedir), SHIM_AS("isatty", b_isatty),
     SHIM_AS("chmod", ret0), SHIM_AS("fchmod", ret0), SHIM_AS("fchmodat", ret0), SHIM_AS("futimens", ret0),
     SHIM_AS("utimensat", ret0), SHIM_AS("flock", ret0), SHIM_AS("fdatasync", ret0), SHIM_AS("madvise", ret0),
-    SHIM_AS("mlock", ret0), SHIM_AS("nice", ret0), SHIM_AS("mprotect", ret0), SHIM_AS("pathconf", b_pathconf),
+    SHIM_AS("mlock", ret0), SHIM_AS("nice", ret0), SHIM_AS("mprotect", b_mprotect), SHIM_AS("pathconf", b_pathconf),
     SHIM_AS("link", ret_enosys), SHIM_AS("symlink", ret_enosys), SHIM_AS("readlink", ret_enosys),
     SHIM_AS("truncate", ret_enosys), SHIM_AS("statfs", ret_enosys), SHIM_AS("statvfs", ret_enosys),
     SHIM_AS("fdopendir", b_null), SHIM_AS("mmap", b_mmap), SHIM_AS("munmap", b_munmap),
