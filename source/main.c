@@ -27,6 +27,13 @@ extern u32 __nx_applet_exit_mode;
 static ElfLoader g_loader;
 static PadState g_pad;
 
+// Valve's code reports through SDL's logging ("Network test complete, average network time ..."), which on the
+// console goes nowhere; it is written to the log file here.
+static void sdl_log_to_file(void *userdata, int category, SDL_LogPriority priority, const char *message) {
+    (void)userdata;
+    shim_log("[sdl %d/%d] %s\n", category, (int)priority, message);
+}
+
 static void loader_log(const char *fmt, ...) {
     char buf[512];
     va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
@@ -101,6 +108,22 @@ static void use_console_nickname(void) {
     nick.nickname[sizeof nick.nickname - 1] = 0;
     shim_set_device_name(nick.nickname);
     shim_log("[main] device name from console nickname\n");
+}
+
+// The console reads about 45 Mbit/s at most (one read of a packet costs the network service 100 to 250 us). Left
+// at "automatic", Steam Link's speed test pushes the PC far past that: packets queue up, arrive 100 ms late and the
+// test calls the connection poor. Capped at 40 Mbit/s it ends "excellent". So on the very first start, before the
+// settings file exists, the bandwidth limit (field 6 of streaming_settings.bin, in kbit/s) is set to 40000. The player
+// can change it in Streaming Settings > Customize, and a settings file that exists is never touched.
+static void seed_bandwidth_limit(void) {
+    struct stat st;
+    if (stat(APP_DIR "/data/streaming_settings.bin", &st) == 0) return;
+    static const unsigned char k_limit_40000[] = { 0x30, 0xc0, 0xb8, 0x02 }; // field 6, varint 40000
+    FILE *f = fopen(APP_DIR "/data/streaming_settings.bin", "wb");
+    if (!f) return;
+    fwrite(k_limit_40000, 1, sizeof k_limit_40000, f);
+    fclose(f);
+    shim_log("[main] first start: bandwidth limit set to 40 Mbit/s\n");
 }
 
 // Like a game, nothing starts without a controller: the system's Controllers screen stays until there is one.
@@ -193,6 +216,7 @@ int main(void) {
     shim_init();
     shim_log("[net] network service started with %u KiB UDP buffers\n", g_net_buffer >> 10);
     { struct stat ts; shim_set_trace(stat(APP_DIR "/trace.txt", &ts) == 0); } // a file with this name asks for the full list of files touched
+    seed_bandwidth_limit();
     diag_log_environment();
     guest_thread_init();
     use_system_language();
@@ -200,6 +224,7 @@ int main(void) {
     // libmain draws video only through SDL's OpenGL ES renderer (or Vulkan), as on Android. This SDL build
     // would otherwise pick desktop OpenGL first.
     SDL_setenv_unsafe(SDL_HINT_RENDER_DRIVER, "opengles2", 1);
+    SDL_SetLogOutputFunction(sdl_log_to_file, NULL);
     // libmain's OpenSSL finds out what the CPU can do by trying instructions, including SHA-512 ones the
     // Switch's CPU lacks, and has no way to survive that here. This setting skips the trying and names what
     // the console's CPU (a Cortex-A57 with the crypto extension, but no SHA-512) does have.
