@@ -14,7 +14,7 @@ if [ -n "${LIVE:-}" ]; then
   net=(--init --name slink-live --network host -v "$(realpath "$LIVE")":/switch/steamlink/data -e LIVE=1 -e DATA_DIR=/switch/steamlink/data
        -e SDL_VIDEO_DRIVER=dummy -e SDL_RENDER_DRIVER=software -e SDL_AUDIO_DRIVER=dummy)
 fi
-docker run --rm ${QEMU_CPU:+-e "QEMU_CPU=$QEMU_CPU"} ${NICKNAME:+-e "NICKNAME=$NICKNAME"} -e TAPS="${TAPS:-}" ${DOCKED:+-e DOCKED=1} -e RESIZE="${RESIZE:-}" ${TYPE:+-e "TYPE=$TYPE"} -e PAD="${PAD:-}" -e PRESS="${PRESS:-}" -e STREAM="${STREAM:-}" -v "$PWD":/src:ro -v "$PWD/sdcard/switch/steamlink/lib":/libs:ro "${net[@]}" -v "$out":/out slink-qtboot bash -c '
+docker run --rm ${QEMU_CPU:+-e "QEMU_CPU=$QEMU_CPU"} ${NICKNAME:+-e "NICKNAME=$NICKNAME"} -e TAPS="${TAPS:-}" ${DOCKED:+-e DOCKED=1} -e RESIZE="${RESIZE:-}" ${TYPE:+-e "TYPE=$TYPE"} -e PAD="${PAD:-}" -e PADSWAP="${PADSWAP:-}" -e PRESS="${PRESS:-}" -e STREAM="${STREAM:-}" -v "$PWD":/src:ro -v "$PWD/sdcard/switch/steamlink/lib":/libs:ro "${net[@]}" -v "$out":/out slink-qtboot bash -c '
   set -e; cd /tmp
   aarch64-linux-gnu-gcc -O1 -g -std=gnu11 -w -I/src/source -I/src/test/qtboot -o boot -rdynamic -no-pie \
     /src/test/qtboot/boot.c /src/test/qtboot/host_shim.c /src/source/loader/elfload.c /src/source/qt/qt_boot.c \

@@ -64,6 +64,6 @@ game), close it, start ftpd, read the log. Notes:
 ## Test helpers
 
 `test/qtboot/run.sh` takes a few options for the PC test: `LIVE=<folder>` to find, pair with and stream from a real PC;
-`PAD=pro|dual|handheld|left|right` for the controller; `DOCKED=1`; `QEMU_CPU=cortex-a57` to run on the Switch's CPU model;
+`PAD=pro|dual|handheld|left|right` for the controller (`PAD=left,right` is two Joy-Cons held separately, and `PADSWAP="10:left,right"` switches to that list after 10 seconds); `DOCKED=1`; `QEMU_CPU=cortex-a57` to run on the Switch's CPU model;
 `NICKNAME=<name>` to pretend the console has that nickname. In `LIVE` mode, commands go into `<outdir>/cmd`:
 `tap X Y`, `fingers N X Y [seconds]`, `press NAME [seconds]`, `wait SECONDS`, `quit`.
