@@ -64,15 +64,21 @@ static void display_size(int *w, int *h) {
     *h = docked ? MENU_MAX_H : 720;
 }
 
+static void screen_close(Screen *s);
+
 static bool screen_open(Screen *s) {
     *s = (Screen){ 0 };
     int w, h;
     display_size(&w, &h);
     // Not SDL's gamepad layer: the menus start it themselves, as on Android, and only then does SDL tell
     // them about the controllers that are already there.
+    // The window is made for OpenGL from the start: on the Switch, SDL only loads EGL for such a window, and a
+    // plain one fails with "EGL not initialized".
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK) ||
-        !SDL_CreateWindowAndRenderer("Steam Link", w, h, SDL_WINDOW_FULLSCREEN, &s->window, &s->renderer)) {
+        !(s->window = SDL_CreateWindow("Steam Link", w, h, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_OPENGL)) ||
+        !(s->renderer = SDL_CreateRenderer(s->window, NULL))) {
         shim_log("[menus] no window: %s\n", SDL_GetError());
+        screen_close(s);
         return false;
     }
     return true;
