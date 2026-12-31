@@ -3,17 +3,29 @@
 ## Where things stand
 
 **Running on a real Switch** (firmware 20.5.0, Atmosphère 1.9.5, started by holding R while launching a game).
-Reported working by the tester there: the menus, controllers (single and dual Joy-Con, wireless), the help links,
-finding computers on the network and through Steam's servers, pairing (with the PIN typed into Steam on the PC), the
-network test (with the bandwidth limit, see below), and streaming with picture and the PC's mouse cursor. The first runs
+Reported working by the tester there: the menus, controllers (single and dual Joy-Con, wireless, rumble and motion
+in every setup), the help links, finding computers on the network and through Steam's servers, pairing (with the PIN
+typed into Steam on the PC), the network test (with the bandwidth limit, see below), and streaming for over ten
+minutes with smooth picture and sound, the PC's mouse cursor, stopping and starting again, HOME and back, docking
+and undocking, the touch controls, and the console nickname as the device name in Steam. The first runs
 on the console needed the fixes listed under "First runs on a real Switch" below.
 
 Not done yet:
 - The home screen's connection label ("Slow Connection") does not follow the network test: after a test that ends
   "excellent" it still says Slow. It probably comes from timing samples kept from real stream sessions
   (`streaming_stats.bin` in the data folder); not confirmed.
-- Video speed, sound quality and latency have only been judged by eye; nothing is measured. Rumble, motion, the Switch
-  keyboard, docking, the console-nickname device name and the touch controls have not been reported on yet.
+- Video speed and latency have only been judged by eye; nothing is measured. Stream logs show "Video overflow (170 to
+  200 ms queued)" now and then at the 40 Mbit/s limit.
+- Sleep: the stream is not paused before the console sleeps (the network is already down), so after waking every send
+  fails and Valve's client shows the old frame until it gives up after 15 seconds and returns to the menus.
+- Touch no longer moves the mouse while a wireless controller is connected, and the touch controls flash briefly after
+  every controller change: both follow Steam's own messages (`TouchConfigActive`, device announcements), probably as on
+  Android.
+- Once, Valve's Controller Settings screen listed two separate Joy-Cons as "(R)" twice. The log and the PC test
+  (including controllers changing while the screen is open) show the right names; not reproduced.
+- The Switch's own keyboard has not been seen: Valve opens it only when the PC asks, or from the touch controls'
+  keyboard button (untried). Tapping a text field shows Steam's own keyboard.
+- Dropping Wi-Fi on purpose during a stream has not been tried.
 - Reconnecting after a network drop is left to Steam Link's own behaviour.
 - Pressing the drawn touch controls has not been checked (see "Touch controls" below).
 - No HOME-menu icon yet; that comes after it is proven to work.
@@ -115,15 +127,15 @@ compiles and links into the NRO and nothing more; **Switch** means reported or s
 | Video decode (H.264, HEVC) | live H.264, software decoding; HEVC PC; **Switch: picture plays**, speed not measured |
 | Video on screen, PC cursor | live picture through our presenter (software renderer); **Switch: picture and cursor shown** (the cursor also shows under a touching finger, as Valve draws it) |
 | Controllers, Minus+Plus, controller changes | live input, Steam button and stream menu; **Switch: controllers work** in menus and streams |
-| Audio | live: stream opens and decodes (silent output on the PC); Switch: not reported |
-| Rumble, gyro (axes as in Moonlight-Switch) | built |
+| Audio | live: stream opens and decodes (silent output on the PC); **Switch: sound is good** |
+| Rumble, gyro (axes as in Moonlight-Switch) | **Switch: work**, single Joy-Cons and the pair, handheld and docked |
 | Settings panel and button hint (3 s) | logic and drawing PC; on-screen overlay built |
 | Keyboard in menus (edits what the box holds; number pad for number boxes) | PC (read, replace, box type); Switch keyboard built |
-| Keyboard in a stream (sends as typed) | change logic checked on the PC; built |
+| Keyboard in a stream (sends as typed) | change logic checked on the PC; Switch: not seen (opens only when the PC asks) |
 | Surround mixed to stereo, microphone | built |
 | HOME / sleep pause, clean close | order PC; **Switch: HOME pauses and closing works** (seen in the log) |
-| Touch (none passes behind the Settings panel) | PC |
-| Dock / undock; menus drawn at 1080p when docked | menus resizing PC; dock detection built |
+| Touch (none passes behind the Settings panel) | PC; **Switch: the touch controls work** |
+| Dock / undock; menus drawn at 1080p when docked | menus resizing PC; **Switch: works** (touch controls flash for a moment) |
 | Stream error messages, links (including the menus' Support page) | menus ask for the address: PC; browser built |
 | System language | menus in German, Japanese, Korean, Chinese: PC, with PC fonts; reading the setting built |
 | Controller required at launch; Album, missing-file and failed-start screens | built |
@@ -323,10 +335,10 @@ is tested (`test/lifecycle_test.c`).
 
 ## What's left
 
-1. Go through what is still only "built" on a Switch: audio, rumble, motion, the Switch keyboard, docking, the device
-   name, touch controls, returning to the menus after a stream.
-2. Reconnect behaviour after sleep or network loss, once observed.
-3. Video performance: measure it; if the copy is too slow, render the decoder's buffers directly.
+1. What is still only "built" on a Switch: the Switch keyboard (touch controls' keyboard button), Wi-Fi dropping
+   mid-stream, the Settings panel with the L+R+Minus+Plus combo, rest of the language and keyboard rows above.
+2. Sleep and network loss: end the stream at once on waking, maybe reconnect; see "Where things stand".
+3. Video performance: measured numbers; try a 30 Mbit/s default limit for headroom.
 4. The home screen's connection label (see "Where things stand").
 5. HOME menu entry, once it all works.
 
