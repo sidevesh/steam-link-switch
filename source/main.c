@@ -57,8 +57,9 @@ static void start_network(void) {
     SocketInitConfig cfg = *socketGetDefaultInitConfig();
     cfg.num_bsd_sessions = 12;
     cfg.sb_efficiency = 8;
-    // Valve's stream code asks for 4 MiB each way; anything smaller is refused when it asks.
-    static const u32 sizes[] = { 4 << 20, 2 << 20, 1 << 20, 512 << 10, 256 << 10 };
+    // Valve's stream code asks for 4 MiB each way. The service does not start with more than 1 MiB here (measured:
+    // sockets cannot be opened with 2 or 4 MiB), and the size makes no difference to how fast packets are read.
+    static const u32 sizes[] = { 1 << 20, 512 << 10, 256 << 10 };
     for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
         cfg.udp_rx_buf_size = sizes[i];
         cfg.udp_tx_buf_size = sizes[i];

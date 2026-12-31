@@ -179,7 +179,7 @@ __attribute__((noreturn)) void shim_unresolved_hit(unsigned idx) {
 
 // ---------------------------------------------------------------- guest TLS (TPIDR_EL0)
 // Asked by SDL for each thread it starts (tools/sdl-patches): Valve's audio callbacks run on those.
-void slink_thread_start(void) { guest_thread_init(); }
+void slink_thread_start(void) { guest_thread_init(); watchdog_register("sdl thread"); }
 
 // bionic aarch64 TLS slots we care about: [0]=self, [1]=thread record, [5]=stack guard.
 void guest_thread_init(void) {

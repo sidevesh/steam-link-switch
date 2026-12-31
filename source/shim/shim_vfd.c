@@ -1,4 +1,5 @@
 // pipe, socketpair, eventfd and epoll for the guest libraries, on vfd.c.
+#include <time.h>
 #include <errno.h>
 #include <poll.h>
 #include <stdint.h>
@@ -16,11 +17,15 @@ static long ret(long r) { // vfd result -> libc convention, errno already in Lin
     return r;
 }
 
+extern unsigned long g_poll_calls, g_poll_ns;
+static uint64_t mono_ns(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec; }
 static int real_poll(VfdPollfd *fds, unsigned n, int timeout_ms) {
     struct pollfd real[128];
     if (n > 128) { errno = 22; return -22; }
     for (unsigned i = 0; i < n; i++) { real[i] = *(struct pollfd *)&fds[i]; real[i].fd = shim_unalias_fd(fds[i].fd); }
+    const uint64_t t0 = g_shim_trace ? mono_ns() : 0;
     const int r = poll(real, n, timeout_ms);
+    if (g_shim_trace && timeout_ms <= 2) { g_poll_calls++; g_poll_ns += mono_ns() - t0; }
     for (unsigned i = 0; i < n; i++) fds[i].revents = real[i].revents;
     return r < 0 ? -shim_errno_to_linux(errno) : r;
 }

@@ -73,6 +73,63 @@ static void dump(int round) {
     }
 }
 
+// ---- sampling: with switch/steamlink/trace.txt, where every thread stands 50 times a second, summed up
+// every 5 seconds, so that a thread that is always busy shows what it spends its time on.
+#define BUCKETS 512
+typedef struct { uint64_t pc, lr; unsigned n; } Bucket;
+static Bucket g_buckets[MAX_THREADS][BUCKETS];
+static unsigned g_samples[MAX_THREADS];
+
+static void sample_once(void) {
+    const Handle me = threadGetCurHandle();
+    Handle hs[MAX_THREADS]; int idx[MAX_THREADS], n = 0;
+    mutexLock(&g_mtx);
+    for (int i = 0; i < MAX_THREADS; i++) if (g_threads[i].h && g_threads[i].h != me) { hs[n] = g_threads[i].h; idx[n] = i; n++; }
+    mutexUnlock(&g_mtx);
+    for (int k = 0; k < n; k++) {
+        ThreadContext ctx;
+        if (R_FAILED(svcSetThreadActivity(hs[k], ThreadActivity_Paused))) continue;
+        const bool ok = R_SUCCEEDED(svcGetThreadContext3(&ctx, hs[k]));
+        svcSetThreadActivity(hs[k], ThreadActivity_Runnable);
+        if (!ok) continue;
+        Bucket *b = g_buckets[idx[k]];
+        const uint64_t key = ctx.pc.x;
+        int slot = (int)((key >> 2) % BUCKETS), tries = 0;
+        while (b[slot].n && b[slot].pc != key && tries++ < BUCKETS) slot = (slot + 1) % BUCKETS;
+        if (b[slot].n == 0 || b[slot].pc == key) { b[slot].pc = key; b[slot].lr = ctx.lr; b[slot].n++; }
+        g_samples[idx[k]]++;
+    }
+}
+
+static void sample_report(int round) {
+    shim_log("[prof] round %d (shim_log is at %p)\n", round, (void *)shim_log);
+    for (int t = 0; t < MAX_THREADS; t++) {
+        if (g_samples[t] < 20) { memset(g_buckets[t], 0, sizeof g_buckets[t]); g_samples[t] = 0; continue; }
+        shim_log("[prof]   %s: %u samples\n", g_threads[t].name, g_samples[t]);
+        for (int line = 0; line < 6; line++) {
+            int best = -1;
+            for (int i = 0; i < BUCKETS; i++) if (g_buckets[t][i].n && (best < 0 || g_buckets[t][i].n > g_buckets[t][best].n)) best = i;
+            if (best < 0 || g_buckets[t][best].n * 20 < g_samples[t]) break; // under 5 percent
+            char w[96], l[96];
+            shim_where(g_buckets[t][best].pc, w, sizeof w);
+            shim_where(g_buckets[t][best].lr, l, sizeof l);
+            shim_log("[prof]     %3u%%  pc %s  (lr %s)\n", g_buckets[t][best].n * 100 / g_samples[t], w, l);
+            g_buckets[t][best].n = 0;
+        }
+        memset(g_buckets[t], 0, sizeof g_buckets[t]);
+        g_samples[t] = 0;
+    }
+}
+
+static void profile(void *arg) {
+    (void)arg;
+    svcSleepThread(15000000000ll); // let the menus come up first
+    for (int round = 1; round <= 36; round++) { // three minutes
+        for (int i = 0; i < 250; i++) { svcSleepThread(20000000ll); sample_once(); }
+        sample_report(round);
+    }
+}
+
 static void watch(void *arg) {
     (void)arg;
     for (int round = 1; round <= 2; round++) {
@@ -81,8 +138,10 @@ static void watch(void *arg) {
     }
 }
 
+static Thread g_profiler;
 void watchdog_start(void) {
     if (g_started) return;
     g_started = true;
     if (R_SUCCEEDED(threadCreate(&g_thread, watch, NULL, NULL, 0x8000, 0x3B, -2))) threadStart(&g_thread);
+    if (g_shim_trace && R_SUCCEEDED(threadCreate(&g_profiler, profile, NULL, NULL, 0x8000, 0x3B, -2))) threadStart(&g_profiler);
 }

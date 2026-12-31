@@ -458,3 +458,4 @@ bool g_shim_trace;
 int shim_unalias_fd(int fd) { return fd; }
 int shim_alias_fd(int fd) { (void)fd; return -1; }
 int shim_fd_closing(int fd) { return fd; }
+unsigned long g_poll_calls, g_poll_ns; // network timing totals, kept by the Switch build
