@@ -96,7 +96,9 @@ static int b_setvbuf(void *f, char *b, int m, size_t s) { return setvbuf(tof(f),
 static wint_t b_fputwc(wchar_t c, void *f) { return fputwc(c, tof(f)); }
 static wint_t b_getwc(void *f) { return getwc(tof(f)); }
 static wint_t b_ungetwc(wint_t c, void *f) { return ungetwc(c, tof(f)); }
-static FILE *b_fopen(const char *p, const char *m) { return FAILFIX(fopen(MAPPED(p), m), NULL); }
+static void note_missing(const char *what, const char *p);
+static void note_path(const char *what, const char *p, bool ok);
+static FILE *b_fopen(const char *p, const char *m) { FILE *f = FAILFIX(fopen(MAPPED(p), m), NULL); note_path(m[0] == 'r' ? "fopen(read)" : "fopen(write)", p, f != NULL); return f; }
 static FILE *b_fdopen(int fd, const char *m) { return FAILFIX(fdopen(fd, m), NULL); }
 
 // ------------------------------------------------------------------ fortify (_chk)
@@ -196,29 +198,42 @@ static void conv_stat(const struct stat *s, BStat *o) {
     o->st_blksize = s->st_blksize ? s->st_blksize : 4096; o->st_blocks = s->st_blocks;
     o->at_s = s->st_atime; o->mt_s = s->st_mtime; o->ct_s = s->st_ctime;
 }
-static int b_stat(const char *p, BStat *o) { struct stat s; int r = stat(MAPPED(p), &s); if (r) { fixerr(); return -1; } conv_stat(&s, o); return 0; }
+static int b_stat(const char *p, BStat *o) { struct stat s; int r = stat(MAPPED(p), &s); if (r) { fixerr(); note_missing("stat", p); return -1; } note_path("stat", p, true); conv_stat(&s, o); return 0; }
 static int b_fstat(int fd, BStat *o) { struct stat s; int r = fstat(fd, &s); if (r) { fixerr(); return -1; } conv_stat(&s, o); return 0; }
-static int b_access(const char *p, int m) { (void)m; struct stat s; if (stat(MAPPED(p), &s)) { fixerr(); return -1; } return 0; }
-static int b_unlink(const char *p) { return FAILFIX(unlink(p), -1); }
-static int b_unlinkat(int d, const char *p, int fl) { (void)d; if (fl & LX_AT_REMOVEDIR) return FAILFIX(rmdir(p), -1); return FAILFIX(unlink(p), -1); }
-static int b_mkdir(const char *p, mode_t m) { return FAILFIX(mkdir(p, m), -1); }
-static int b_rmdir(const char *p) { return FAILFIX(rmdir(p), -1); }
-static int b_rename(const char *a, const char *b) { return FAILFIX(rename(a, b), -1); }
-static int b_remove(const char *p) { return FAILFIX(remove(p), -1); }
-static int b_chdir(const char *p) { return FAILFIX(chdir(p), -1); }
-static char *b_getcwd(char *b, size_t n) { return FAILFIX(getcwd(b, n), NULL); }
+static int b_access(const char *p, int m) { (void)m; struct stat s; if (stat(MAPPED(p), &s)) { fixerr(); note_missing("access", p); return -1; } note_path("access", p, true); return 0; }
+static int b_unlink(const char *p) { const int r = FAILFIX(unlink(MAPPED(p)), -1); note_path("unlink", p, r == 0); return r; }
+static int b_unlinkat(int d, const char *p, int fl) { (void)d; if (fl & LX_AT_REMOVEDIR) return FAILFIX(rmdir(MAPPED(p)), -1); return FAILFIX(unlink(MAPPED(p)), -1); }
+static int b_mkdir(const char *p, mode_t m) { const int r = FAILFIX(mkdir(MAPPED(p), m), -1); note_path("mkdir", p, r == 0); return r; }
+static int b_rmdir(const char *p) { return FAILFIX(rmdir(MAPPED(p)), -1); }
+static int b_rename(const char *a, const char *b) { char ma[PATH_MAP_MAX]; const int r = FAILFIX(rename(path_map(a, ma), MAPPED(b)), -1); note_path("rename", a, r == 0); return r; }
+static int b_remove(const char *p) { return FAILFIX(remove(MAPPED(p)), -1); }
+static int b_chdir(const char *p) { return FAILFIX(chdir(MAPPED(p)), -1); }
+// The Switch writes its current folder as "sdmc:/switch/...". Valve's code expects Unix-style paths: it takes
+// anything not starting with "/" as relative and puts the folder in front again. A path without the device name
+// works just the same for the system, since the SD card is where it is already looking.
+static const char *unix_path(const char *p) { return !strncmp(p, "sdmc:", 5) ? p + 5 : p; }
+static char *b_getcwd(char *b, size_t n) {
+    char tmp[PATH_MAX];
+    if (!getcwd(tmp, sizeof tmp)) { fixerr(); return NULL; }
+    const char *u = unix_path(tmp);
+    if (!b) return strdup(u); // as glibc and bionic: a NULL buffer asks for one to be allocated
+    if (strlen(u) + 1 > n) { errno = 34; return NULL; } // ERANGE
+    memcpy(b, u, strlen(u) + 1);
+    return b;
+}
 static int b_ftruncate(int fd, off_t n) { return FAILFIX(ftruncate(fd, n), -1); }
 static char *b_realpath(const char *p, char *out) {
     char tmp[PATH_MAX];
+    p = unix_path(p);
     if (p[0] == '/') snprintf(tmp, sizeof tmp, "%s", p);
-    else { if (!getcwd(tmp, sizeof tmp)) return NULL; strncat(tmp, "/", sizeof tmp - strlen(tmp) - 1); strncat(tmp, p, sizeof tmp - strlen(tmp) - 1); }
+    else { if (!b_getcwd(tmp, sizeof tmp)) return NULL; strncat(tmp, "/", sizeof tmp - strlen(tmp) - 1); strncat(tmp, p, sizeof tmp - strlen(tmp) - 1); }
     if (!out) out = malloc(PATH_MAX);
     snprintf(out, PATH_MAX, "%s", tmp);
     return out;
 }
 
 typedef struct { DIR *d; BDirent e; } BDir;
-static void *b_opendir(const char *p) { DIR *d = opendir(MAPPED(p)); if (!d) { fixerr(); return NULL; } BDir *b = calloc(1, sizeof *b); b->d = d; return b; }
+static void *b_opendir(const char *p) { DIR *d = opendir(MAPPED(p)); if (!d) { fixerr(); note_missing("opendir", p); return NULL; } BDir *b = calloc(1, sizeof *b); b->d = d; return b; }
 static void *b_readdir(void *h) {
     BDir *b = h; struct dirent *e = readdir(b->d);
     if (!e) return NULL;
