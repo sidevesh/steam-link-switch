@@ -281,41 +281,10 @@ int shim_ret_enosys() { errno = 38; return -1; }
 #define ret_enosys shim_ret_enosys
 
 // ------------------------------------------------------------------ time
-// The date and time is a call to a system service on the console, every time. Valve's code asks for it often
-// (a time stamp on each packet it handles), so it is read once and moved on with the cheap system tick.
-static uint64_t g_wall_base_ns, g_wall_tick_ns;
-unsigned long g_wall_calls; // for the log
-static uint64_t wall_ns(void) {
-    if (!g_wall_base_ns) {
-        struct timespec now;
-        if (clock_gettime(CLOCK_REALTIME, &now)) return 0;
-        g_wall_tick_ns = armTicksToNs(armGetSystemTick());
-        g_wall_base_ns = (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
-    }
-    __atomic_fetch_add(&g_wall_calls, 1, __ATOMIC_RELAXED);
-    return g_wall_base_ns + (armTicksToNs(armGetSystemTick()) - g_wall_tick_ns);
-}
-static int b_gettimeofday(struct timeval *tv, void *tz) {
-    (void)tz;
-    const uint64_t ns = wall_ns();
-    if (!ns) { errno = 22; return -1; }
-    if (tv) { tv->tv_sec = ns / 1000000000ull; tv->tv_usec = (ns % 1000000000ull) / 1000; }
-    return 0;
-}
-static time_t b_time(time_t *out) {
-    const time_t t = (time_t)(wall_ns() / 1000000000ull);
-    if (out) *out = t;
-    return t;
-}
 static int b_clock_gettime(int clk, struct timespec *ts) {
     switch (clk) {
-    case 0: case 5: { // CLOCK_REALTIME and its coarse form
-        const uint64_t ns = wall_ns();
-        if (!ns) { errno = 22; return -1; }
-        ts->tv_sec = ns / 1000000000ull;
-        ts->tv_nsec = ns % 1000000000ull;
-        return 0;
-    }
+    case 0: case 5: // CLOCK_REALTIME and its coarse form
+        return FAILFIX(clock_gettime(CLOCK_REALTIME, ts), -1);
     default: { // monotonic, raw, boottime, cputime...: use the system tick
         u64 ns = armTicksToNs(armGetSystemTick());
         ts->tv_sec = ns / 1000000000ull;
@@ -600,7 +569,7 @@ const ShimSym g_shim_libc[] = {
     SHIM_AS("setsid", ret_enosys), SHIM_AS("prctl", ret0), SHIM_AS("syscall", ret_enosys),
     // time
     SHIM_AS("clock_gettime", b_clock_gettime), SHIM_AS("clock_nanosleep", b_clock_nanosleep),
-    P(nanosleep), P(usleep), SHIM_AS("gettimeofday", b_gettimeofday), SHIM_AS("time", b_time), SHIM_AS("gmtime_r", b_gmtime_r),
+    P(nanosleep), P(usleep), P(gettimeofday), P(time), SHIM_AS("gmtime_r", b_gmtime_r),
     SHIM_AS("localtime_r", b_localtime_r), SHIM_AS("gmtime", b_gmtime), SHIM_AS("mktime", b_mktime),
     SHIM_AS("strftime", b_strftime), SHIM_AS("strftime_l", b_strftime_l), SHIM_AS("ctime", b_ctime),
     SHIM_AS("tzset", b_tzset), SHIM_DATA("timezone", b_timezone), SHIM_DATA("tzname", b_tzname),

@@ -8,8 +8,9 @@ computers on the network and through Steam's servers, pairing, the network test,
 on the console needed the fixes listed under "First runs on a real Switch" below.
 
 Not done yet:
-- The network test reaches "successful up to 80 Mb/s" but the home screen then says "Slow Connection": the console
-  reads about 4,000 packets (45 Mbit/s) per second at most (see below), so the test sees loss at the top.
+- The home screen's connection label ("Slow Connection") does not follow the network test: after a test that ends
+  "excellent" it still says Slow. It probably comes from timing samples kept from real stream sessions
+  (`streaming_stats.bin` in the data folder); not confirmed.
 - Hardware video decoding, speed and sound quality have only been judged by eye; no measurements.
 - Reconnecting after a network drop is left to Steam Link's own behaviour.
 - Pressing the drawn touch controls has not been checked (see "Touch controls" below).
@@ -51,16 +52,19 @@ Limits found by measuring (the numbers are in the 2026-12-31 log notes of the co
 - One read that returns a packet costs the console's network service 100 to 250 us, whatever the buffer size,
   thread priority or session type, and several reading threads do not add up. About 4,000 packets per second
   (about 45 Mbit/s) is the most one reader gets. An empty read costs 23 us.
-- The speed test's own result string is "average network time, deviation, frame loss, result", which is where
-  "Slow Connection" comes from; at the Switch's limit it will always show loss at the top.
+- The speed test's verdict is "poor" when jitter is 16 ms or more or loss is 1% or more, "excellent" when loss is under
+  0.25% and jitter under 8 ms (read from `libshell`). Unlimited, the PC floods the console, packets queue up and arrive
+  about 100 ms late (102 ms average, 65 ms jitter: poor). With the bandwidth limit at 40 Mbit/s it ended with 10 ms,
+  3 ms, 0% loss: excellent. So the first start writes a limit of 40000 kbit/s (field 6 of `streaming_settings.bin`)
+  when no settings file exists. A first test after a pause can still come out poor (Wi-Fi waking up).
 - The service has a "receive many packets in one call" command that libnx does not wrap; using it might raise the
   limit, but needs raw service calls.
 
 Debugging aids (all quiet unless asked for):
 - `switch/steamlink/log.txt` (and `log.prev.txt`): every start; `[stub]`, `[gap]` and `[file]` lines list what
   the shim only pretends to do, what it refuses and what the guest looked for and did not find.
-- A file `switch/steamlink/trace.txt` turns on the detail: every file touched, network calls, per-second packet
-  counters, and a sampling profiler (where each thread is, every 5 seconds).
+- A file `switch/steamlink/trace.txt` turns on the detail: every file touched, and the network calls with the bytes
+  sent and received.
 - After 20 and 40 seconds a watchdog writes where every thread stands, so a hang leaves something in the log.
 
 ## What Steam Link 1.4.9 is (analysed from the APKMirror bundle)

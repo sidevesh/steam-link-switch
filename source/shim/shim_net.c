@@ -144,45 +144,6 @@ static uint32_t directed_broadcast(void) {
     return cached;
 }
 
-extern unsigned long g_wall_calls;
-// Packets per second on each datagram descriptor, to see where a flow (the network test's bursts, then the video)
-// stops: received, sent, and reads that found nothing.
-typedef struct { int fd; unsigned rx, tx, empty; unsigned long rxb, txb, recv_ns, buf_sum; } UdpCount;
-unsigned long g_poll_calls, g_poll_ns; // all waits on real descriptors (poll and epoll), for the log
-static void udp_count(int fd, int kind, long bytes, uint64_t ns, size_t bufsize) { // kind: 0 received, 1 sent, 2 nothing to read
-    if (!g_shim_trace) return;
-    static UdpCount c[16];
-    static uint64_t last;
-    static int lines;
-    static Mutex mtx;
-    const uint64_t now = armTicksToNs(armGetSystemTick());
-    mutexLock(&mtx);
-    UdpCount *u = NULL;
-    for (int i = 0; i < 16; i++) if (c[i].fd == fd) u = &c[i];
-    for (int i = 0; !u && i < 16; i++) if (!c[i].fd) { u = &c[i]; u->fd = fd; }
-    if (u) {
-        if (kind == 0) { u->rx++; u->rxb += (unsigned long)bytes; }
-        else if (kind == 1) { u->tx++; u->txb += (unsigned long)bytes; }
-        else u->empty++;
-        if (kind != 1) { u->recv_ns += ns; u->buf_sum += bufsize; }
-    }
-    if (!last) last = now;
-    if (now - last >= 1000000000ull) {
-        last = now;
-        for (int i = 0; i < 16; i++)
-            if (c[i].fd && (c[i].rx || c[i].tx) && lines < 150) {
-                lines++;
-                const unsigned reads = c[i].rx + c[i].empty ? c[i].rx + c[i].empty : 1;
-                shim_log("[udp] fd %d in the last second: received %u packets (%lu bytes), sent %u (%lu bytes), %u empty reads; a read takes %lu us on average with a %lu byte buffer; %lu waits took %lu us each\n",
-                         c[i].fd, c[i].rx, c[i].rxb, c[i].tx, c[i].txb, c[i].empty, c[i].recv_ns / reads / 1000, c[i].buf_sum / reads,
-                         g_poll_calls, g_poll_calls ? g_poll_ns / g_poll_calls / 1000 : 0);
-            }
-        g_poll_calls = 0; g_poll_ns = 0;
-        for (int i = 0; i < 16; i++) { int fdk = c[i].fd; memset(&c[i], 0, sizeof c[i]); c[i].fd = fdk; }
-    }
-    mutexUnlock(&mtx);
-}
-
 // ---- core socket calls ----
 static int n_socket(int dom, int type, int proto) {
     int d = dom_l2b(dom);
@@ -261,7 +222,6 @@ static ssize_t n_sendto(int fd, const void *p, size_t n, int fl, const void *a, 
     struct sockaddr_storage b; socklen_t bl;
     if (sa_l2b(a, al, &b, &bl)) { errno = 97; return -1; }
     const ssize_t r = RET(sendto(fd, p, n, msgflags_l2b(fl), (struct sockaddr *)&b, bl));
-    if (r >= 0) udp_count(fd, 1, r, 0, 0);
     char t[64], ad[40]; net_addr(a, al, ad, sizeof ad); snprintf(t, sizeof t, "%s (fd %d)", ad, fd);
     net_note("sendto", r, t);
     // The console does not put a message for 255.255.255.255 on the network (the scan's own message never reached
@@ -302,13 +262,10 @@ static ssize_t n_recvfrom(int fd, void *p, size_t n, int fl, void *a, socklen_t 
     if (!a || vfd_range(fd)) return n_recv(fd, p, n, fl);
     if (should_yield(fd, fl)) { errno = 11; shim_gap("reads on fd %d pause every %d packets so that the loop around them lets go", fd, YIELD_AFTER); return -1; }
     struct sockaddr_storage b; socklen_t bl = sizeof b;
-    const uint64_t t0 = g_shim_trace ? armTicksToNs(armGetSystemTick()) : 0;
     ssize_t r = RET(recvfrom(fd, p, n, msgflags_l2b(fl), (struct sockaddr *)&b, &bl));
-    const uint64_t rtime = g_shim_trace ? armTicksToNs(armGetSystemTick()) - t0 : 0;
     if (r < 0 && fd >= 0 && fd < 1024) g_run[fd] = 0;
-    if (r < 0 && errno == 11) { if (g_shim_trace) shim_gap("recvfrom on fd %d would block", fd); udp_count(fd, 2, 0, rtime, n); }
+    if (r < 0 && errno == 11 && g_shim_trace) shim_gap("recvfrom on fd %d would block", fd);
     if (r >= 0) {
-        udp_count(fd, 0, r, rtime, n);
         sa_b2l((struct sockaddr *)&b, a, al);
         char t[48]; net_addr(a, al ? *al : 0, t, sizeof t);
         net_note("recvfrom", r, t); // a reply from another computer, for example to the scan
@@ -471,9 +428,7 @@ static int n_poll(struct pollfd *fds, nfds_t n, int timeout) {
         for (nfds_t i = 0; i < n; i++) { real[i] = fds[i]; real[i].fd = shim_unalias_fd(fds[i].fd); }
         use = real;
     }
-    const uint64_t pt0 = g_shim_trace ? armTicksToNs(armGetSystemTick()) : 0;
     const int r = RET(poll(use, n, timeout));
-    if (g_shim_trace) { g_poll_calls++; g_poll_ns += armTicksToNs(armGetSystemTick()) - pt0; }
     if (use == real) for (nfds_t i = 0; i < n; i++) fds[i].revents = real[i].revents;
     if (n) { char t[48]; snprintf(t, sizeof t, "fd %d events %x got %x timeout %d", fds[0].fd, fds[0].events, fds[0].revents, timeout); net_note("poll", r, t); }
     return r;

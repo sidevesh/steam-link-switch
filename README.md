@@ -66,6 +66,14 @@ memory (don't use the Album shortcut).
 
 (With a single Joy-Con, use its Plus or Minus button and SL/SR instead.)
 
+### Speed limit
+
+The Switch can take in about **45 Mbit/s** from the network (its network service hands over one packet at a time).
+So the app starts with Steam Link's **Bandwidth Limit set to 40 Mbit/s**. Please leave it there: with the limit on
+*automatic* or higher, Steam Link's network test pushes past what the Switch can read, packets queue up and arrive
+late, and the test calls the connection poor. 5 GHz Wi-Fi helps with delay. You can change the limit in
+*Streaming Settings > Customize*.
+
 Closing the app closes everything. If something goes wrong, send `log.txt` and `log.prev.txt` from
 `/switch/steamlink/` (and `log.failed.txt` if it exists).
 
